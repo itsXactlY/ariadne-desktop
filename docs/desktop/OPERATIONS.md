@@ -46,10 +46,17 @@ the log line says exactly this.
 ## 4. Human viewer
 
 ```sh
-vncviewer -ViewOnly 127.0.0.1:5900        # host has vncviewer 1.16.2
-# or non-interactively:
+deployment/scripts/view.sh   # one-shot: resolves the password file, launches the viewer
+# or directly:
 vncviewer -ViewOnly -PasswordFile ~/.local/share/ariadne-desktop/run/vnc.passwd 127.0.0.1:5900
 ```
+
+Auth is mandatory since wave 5. A viewer that connects without the
+password (or with the wrong one) is reset by x11vnc at the DES handshake;
+TigerVNC then shows "read: Die Verbindung wurde vom Kommunikationspartner
+zurückgesetzt (104)" and offers to reconnect. That dialog is an auth
+rejection, not a dead server: check `vnc.passwd` exists in the runtime dir
+and pass it with `-PasswordFile`.
 
 Viewer is view-only; humans observe, agents drive via the control socket.
 

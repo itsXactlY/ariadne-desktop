@@ -51,4 +51,5 @@ if [ "${fail}" -ne 0 ]; then
   echo "SMOKE TEST FAILED"
   exit 1
 fi
-echo "SMOKE TEST PASSED — desktop is live. View with: vncviewer ${VNC_HOST}:${VNC_PORT}"
+echo "SMOKE TEST PASSED — desktop is live. View with: deployment/scripts/view.sh"
+echo "(auth is mandatory: vncviewer -ViewOnly -PasswordFile ~/.local/share/ariadne-desktop/run/vnc.passwd ${VNC_HOST}:${VNC_PORT})"
