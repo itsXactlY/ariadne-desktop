@@ -41,6 +41,7 @@ podman run -d \
   -v "${DATA_DIR}/run:/run/ariadne" \
   -e DESKTOPD_SOCKET=/run/ariadne/desktop.sock \
   -e DESKTOPD_RUNTIME_DIR=/run/ariadne \
+  -e "DESKTOPD_SCREEN=${ARIADNE_DESKTOP_SCREEN:-1600x1000x24}" \
   "${IMAGE}"
 
 echo ">> waiting 2s for startup"

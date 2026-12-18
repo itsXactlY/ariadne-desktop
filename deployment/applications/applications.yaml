@@ -1,10 +1,15 @@
 # Application manifest (PLAN.md §8). The daemon launches only `enabled: true`
 # entries, and only what the image actually ships. Browser/editor/files are
 # declared but disabled: their binaries are not in the runtime image yet.
+# `args` is an optional JSON-style flow array (single line, double-quoted,
+# exec'd directly, no shell) — the terminal carries the Hermelin-on-castle
+# look: slate background, light text, amber cursor, DejaVu Sans Mono, and a
+# title that shows up in i3's centered border title.
 applications:
   terminal:
-    executable: /usr/bin/xterm
+    executable: /usr/bin/urxvt
     enabled: true
+    args: ["-fa", "DejaVu_Sans_Mono:size=13", "-bg", "#14141c", "-fg", "#b8b8cc", "-xrm", "URxvt*cursorColor:#f5b731", "-title", "ariadne@castle"]
   browser:
     executable: /usr/bin/firefox
     enabled: false   # not installed in image; enable after adding the package

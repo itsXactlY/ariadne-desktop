@@ -51,18 +51,25 @@ FROM ${DEBIAN_BASE} AS runtime
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      xvfb i3 x11vnc xterm xauth dbus-x11 \
+      xvfb i3 x11vnc xterm xauth dbus-x11 i3status rxvt-unicode fastfetch \
       libx11-6 libxext6 libxtst6 libpng16-16 \
       fonts-dejavu-core procps ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && groupadd -g 1000 ariadne \
- && useradd -m -u 1000 -g 1000 -s /bin/sh ariadne
+ && ln -sf /usr/share/fonts/truetype/dejavu /usr/share/fonts/DejaVu
+RUN groupadd -g 1000 ariadne \
+ && useradd -m -u 1000 -g 1000 -s /bin/sh ariadne \
+ && install -d -o ariadne -g ariadne /var/lib/ariadne/fastfetch
 
 COPY --from=builder /src/build/desktopd /usr/local/bin/desktopd
 
-# i3 config + application manifest live at fixed paths the daemon reads.
+# i3 config, i3status bar config + application manifest live at fixed paths
+# the daemon and i3 read.
 COPY --chown=ariadne:ariadne deployment/config/i3.config /etc/ariadne-desktop/i3.config
+COPY --chown=ariadne:ariadne deployment/config/i3status.conf /etc/ariadne-desktop/i3status.conf
+COPY --chown=ariadne:ariadne deployment/config/desktop-start.sh /etc/ariadne-desktop/desktop-start.sh
+COPY --chown=ariadne:ariadne deployment/config/fastfetch-skin.jsonc /var/lib/ariadne/fastfetch/skin.jsonc
 COPY --chown=ariadne:ariadne deployment/applications/applications.yaml /etc/ariadne-desktop/applications.yaml
+RUN chmod 0755 /etc/ariadne-desktop/desktop-start.sh
 
 # The control socket + Xauthority cookie + i3 IPC live under the runtime dir,
 # which is a bind mount from the host (persistent across container restart).

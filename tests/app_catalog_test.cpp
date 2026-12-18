@@ -202,11 +202,11 @@ void testRealApplicationsYaml() {
         return;
     }
     const AppCatalog& c = r.value();
-    const AppEntry* xterm = c.find("terminal");
-    CHECK(xterm != nullptr);
-    if (xterm != nullptr) {
-        CHECK_EQ(xterm->executable, std::string("/usr/bin/xterm"));
-        CHECK(xterm->enabled);
+    const AppEntry* terminal = c.find("terminal");
+    CHECK(terminal != nullptr);
+    if (terminal != nullptr) {
+        CHECK_EQ(terminal->executable, std::string("/usr/bin/urxvt"));
+        CHECK(terminal->enabled);
     }
     CHECK(c.canLaunch("terminal"));
     // Disabled entries exist but cannot launch.

@@ -569,6 +569,7 @@ bool SessionSupervisor::startI3() {
     std::vector<std::string> argv = {"i3", "-c", cfg_.i3_config};
     std::vector<std::string> env = {
         "PATH=/usr/bin:/bin",
+        "HOME=/var/lib/ariadne",
         "DISPLAY=" + display_arg,
         "XAUTHORITY=" + cookie,
         "XDG_RUNTIME_DIR=" + rundir,
