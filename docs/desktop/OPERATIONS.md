@@ -60,6 +60,13 @@ and pass it with `-PasswordFile`.
 
 Viewer is view-only; humans observe, agents drive via the control socket.
 
+**Pitfall — "104" that is NOT auth.** The same reset dialog can appear when
+`vnc.passwd` is correct but the pod's pasta forward is stale (e.g. after a
+container restart re-created the netns). passt still accepts the host socket,
+so a bare TCP connect "passes", but nothing reaches x11vnc. Fix with a full
+recreate (§6). Verify the real path with the RFB banner probe, not a TCP open:
+`exec 3<>/dev/tcp/127.0.0.1/5900; read -r -t 4 b <&3; [ "$b" = "RFB 003.008" ] && echo OK`.
+
 ## 5. Agent control plane
 
 Socket: `~/.local/share/ariadne-desktop/run/desktop.sock` (0600, unix-only).
@@ -73,6 +80,7 @@ and dispatched through DesktopCore.
 |---|---|
 | smoke-test FAIL | `podman logs desktop-runtime` — desktopd logs every spawn/exit |
 | VNC port closed | check `vnc.passwd` exists (§3); check `pgrep -x x11vnc` inside container |
+| VNC "104" dialog but `vnc.passwd` is correct | pod's pasta forward is **stale** (container restart re-created the netns). passt accepts the host socket so a TCP connect "passes", but nothing reaches x11vnc. Full recreate (§6 last row). Verify with the RFB banner probe, not a TCP open. |
 | i3 dead, desktopd alive | supervisor restarts i3 automatically; if loop persists, `stop-pod.sh` + full recreate |
 | Xvfb dead | whole stack restarts via supervisor (`handleCrash`); check shm (256m) |
 | socket missing on host | container down: `podman ps --filter pod=ariadne-desktop` |
@@ -106,5 +114,16 @@ verified. Latest evidence is appended below by the operating turn.
     NET_BIND_SERVICE/SETFCAP/SETGID/SETPCAP/SETUID/SYS_CHROOT dropped;
     no-new-privileges; memory 4 GiB, memsw 8 GiB; pids-limit 512;
     shm 62.5 MiB; binds limited to home/, workspace/, run/.
-  - in-container user uid=1000(ariadne) under keep-id userns
-    (0→1000); plaintext password files deleted after the test.
+ - in-container user uid=1000(ariadne) under keep-id userns
+   (0→1000); plaintext password files deleted after the test.
+- 2026-12-18 VNC reachability fix: removed `-localhost` from the x11vnc argv
+  in `src/desktop/session.cpp`. Under podman pasta, `-p 127.0.0.1:5900:5900`
+  forwards to the container's routable address (169.254.1.2), so a service
+  bound to 127.0.0.1 *inside* the container was unreachable through the
+  forward → host viewer got the "104" reset dialog. The §17.10 loopback
+  guarantee is enforced by the publish spec + container isolation, not by
+  x11vnc's bind address. Also hardened `smoke-test.sh` check #4 from a bare
+  TCP open to an RFB banner read (`RFB 003.008`) — a TCP open alone is a
+  false positive when passt's forward is stale. Verified live: x11vnc cmdline
+  has no `-localhost`, RFB banner reads OK, TigerVNC viewer connected + held
+  (exit 124), smoke 6/6 PASS.

@@ -41,9 +41,15 @@ check "i3-msg get_tree responds" \
   bash -c "podman exec -e DISPLAY=:0 -e XAUTHORITY=/run/ariadne/Xauthority \
            ${NAME} i3-msg -t get_tree | grep -q '\"nodes\"'"
 
-# 4. VNC endpoint reachable from the host loopback.
-check "VNC port ${VNC_PORT} open on host" \
-  bash -c "timeout 3 bash -c 'exec 3<>/dev/tcp/${VNC_HOST}/${VNC_PORT}'"
+# 4. VNC endpoint reachable from the host loopback AND actually speaking RFB.
+#    A bare TCP connect only proves the pod's passt forward accepted the
+#    socket; passt can do that even when its forward to the container is
+#    stale (e.g. after a container restart that re-created the netns). The
+#    RFB banner read is the real liveness probe: x11vnc emits "RFB 003.008"
+#    the instant a client connects, so a missing/reset banner means the
+#    forward path is broken, not merely "the port is open".
+check "VNC speaks RFB on host ${VNC_HOST}:${VNC_PORT}" \
+  bash -c "timeout 4 bash -c 'exec 3<>/dev/tcp/${VNC_HOST}/${VNC_PORT}; read -r -t 4 banner <&3; [ \"\$banner\" = \"RFB 003.008\" ]'"
 
 echo
 echo "== summary: ${pass} passed, ${fail} failed =="

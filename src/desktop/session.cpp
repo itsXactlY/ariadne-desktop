@@ -505,10 +505,20 @@ bool SessionSupervisor::startSequence() {
                          "x11vnc -storepasswd <pass> %s, then restart the pod.\n",
                          passwd.c_str(), passwd.c_str());
         } else {
+            // NOTE on binding: we deliberately do NOT pass -localhost. Under
+            // podman pasta networking, `podman run -p 127.0.0.1:H:C` forwards
+            // to the container's *routable* address (169.254.1.2), not its
+            // loopback; a service bound to 127.0.0.1 inside the container is
+            // therefore unreachable through the forward and the host viewer gets
+            // a reset (the "read: ... zurueckgesetzt (104)" dialog). The §17.10
+            // "bound to host loopback only" guarantee is enforced by the publish
+            // spec (127.0.0.1:5900:5900) and the container isolation (userns,
+            // read-only rootfs, no host X socket), not by x11vnc's bind address.
+            // Authentication is still mandatory via -rfbauth above.
             std::vector<std::string> argv = {
                 "x11vnc", "-display", display_arg,
                 "-rfbport", std::to_string(cfg_.vnc_port),
-                "-localhost", "-viewonly", "-forever", "-shared",
+                "-viewonly", "-forever", "-shared",
                 "-rfbauth", passwd};
             std::vector<std::string> env = {
                 "PATH=/usr/bin:/bin",
