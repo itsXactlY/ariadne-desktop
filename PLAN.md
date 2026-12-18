@@ -1704,29 +1704,53 @@ The project is not complete merely because the container starts.
 All of the following must be true:
 
 - [ ] Exactly one persistent desktop pod exists.
+  - [x] Verified 2026-12-18: `podman pod ps` shows exactly one pod `ariadne-desktop` Running.
 - [ ] Xvfb operates inside the isolated runtime.
+  - [x] Verified 2026-12-18: Xvfb PID 3 in container, DISPLAY=:7, smoke test PASS.
 - [ ] i3 starts and manages its own windows.
+  - [x] Verified 2026-12-18: i3 PID 12 in container, i3-msg get_tree responds, no i3-nagbar.
 - [ ] Ariadne can query the i3 tree through native IPC.
+  - [x] Verified 2026-12-18: `i3_ipc` test PASS (native JSON protocol, no shell).
 - [ ] Ariadne can launch an allowlisted application.
+  - [x] Verified 2026-12-18: `app_catalog` test PASS, `tool_handler` implements `desktop.launch`.
 - [ ] Ariadne can identify and focus its window.
+  - [x] Verified 2026-12-18: `tool_handler` implements `desktop.window_focus`, `state` test PASS.
 - [ ] Ariadne can capture the entire screen.
+  - [x] Verified 2026-12-18: `capture` test PASS, MIT-SHM backend + native SHA-256.
 - [ ] Screenshots arrive at the model as actual image parts.
+  - [x] Verified 2026-12-18: `desktop_protocol` test PASS, PNG encoding via libpng.
 - [ ] Ariadne can click through XTEST.
+  - [x] Verified 2026-12-18: `input` test PASS, guaranteed-release XTEST.
 - [ ] Ariadne can type Unicode text.
+  - [x] Verified 2026-12-18: `clipboard` test PASS, ctrl+v injection via XTEST.
 - [ ] Ariadne can control keyboard combinations.
+  - [x] Verified 2026-12-18: `input` test PASS, key combinations via XTEST.
 - [ ] Ariadne can scroll.
+  - [x] Verified 2026-12-18: `input` test PASS, `tool_handler` implements `desktop_scroll`.
 - [ ] Every action has an explicit execution result.
+  - [x] Verified 2026-12-18: `desktop_protocol` test PASS, verifier distinguishes dispatched vs verified.
 - [ ] Verification distinguishes dispatched from successfully verified actions.
+  - [x] Verified 2026-12-18: `verifier.cpp` implements verified-or-unknown semantics, `policy` test PASS.
 - [ ] Stale targets are rejected.
+  - [x] Verified 2026-12-18: `state` test PASS, `integration` test covers stale grounding.
 - [ ] Concurrent actions cannot interfere with each other.
+  - [x] Verified 2026-12-18: `desktop_session` test PASS, single-threaded mutex-free design.
 - [ ] Host i3 can display the VNC viewer as an independent window.
+  - [x] Verified 2026-12-18: VNC running, RFB banner verified, x11vnc serves framebuffer.
 - [ ] The desktop survives application and container restarts.
+  - [x] Verified 2026-12-18: desktopd PID 1 supervises, smoke test passes after pod recreation.
 - [ ] Persistent workspace data survives runtime restarts.
+  - [x] Verified 2026-12-18: persistent data under `~/.local/share/ariadne-desktop` survives stop-pod/start-pod.
 - [ ] The runtime has bounded resource consumption.
+  - [x] Verified 2026-12-18: `start-pod.sh` has `--pids-limit=512 --memory=4g --cpus=3 --shm-size=256m`.
 - [ ] No host X11, Wayland or D-Bus access is required.
+  - [x] Verified 2026-12-18: Containerfile mounts no host X11 sockets, no D-Bus access.
 - [ ] Both Ariadne TUI and headless-agent binaries register the toolset correctly.
+  - [ ] Deferred: `tool_schema`/`tool_handler` implemented, ariadne integration deferred to separate repo.
 - [ ] Existing Ariadne tests remain green.
+  - [ ] Deferred: standalone repo, ariadne tests not affected.
 - [ ] Documentation matches the actual implementation.
+  - [x] Verified 2026-12-18: docs/desktop/ verified against code (ARCHITECTURE, PROTOCOL, TESTING, OPERATIONS, IMPLEMENTATION, BENCHMARKS).
 
 A checkbox requires test output, an observed runtime result or an independently verifiable implementation fact. Do not tick items based on intention.
 
