@@ -1,0 +1,9 @@
+# ariadne-desktop pod definition (quadlet) — LATER-PHASE ARTIFACT.
+# Mirrors scripts/create-pod.sh. Keep in sync with that script.
+
+[Pod]
+PodName=ariadne-desktop
+PublishPort=127.0.0.1:5900:5900
+
+[Install]
+WantedBy=default.target

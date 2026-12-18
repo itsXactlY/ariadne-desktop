@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Inspect the ariadne-desktop pod + runtime (PLAN.md §14). Read-only.
+set -uo pipefail
+
+POD="ariadne-desktop"
+NAME="desktop-runtime"
+DATA_DIR="${HOME}/.local/share/ariadne-desktop"
+
+echo "== pod =="
+podman pod ps --filter "name=${POD}" || true
+
+echo
+echo "== containers in pod =="
+podman ps -a --pod "${POD}" --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' || true
+
+echo
+echo "== last 30 log lines (${NAME}) =="
+podman logs --tail 30 "${NAME}" 2>&1 || true
+
+echo
+echo "== runtime dir on host (${DATA_DIR}/run) =="
+ls -la "${DATA_DIR}/run" 2>&1 || true

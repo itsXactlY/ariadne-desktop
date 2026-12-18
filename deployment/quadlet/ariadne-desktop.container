@@ -1,0 +1,40 @@
+# ariadne-desktop rootless quadlet (PLAN.md §13.3) — LATER-PHASE ARTIFACT.
+#
+# This mirrors the flags in scripts/start-pod.sh as a systemd/quadlet unit so the
+# desktop can be managed by `systemctl --user` instead of the shell scripts. It is
+# NOT wired into the P1 smoke path yet; it exists so the migration path is already
+# written down. To use once podman's quadlet generator is available:
+#
+#   mkdir -p ~/.config/containers/systemd
+#   cp deployment/quadlet/ariadne-desktop.container ~/.config/containers/systemd/
+#   cp deployment/quadlet/ariadne-desktop.pod        ~/.config/containers/systemd/
+#   systemctl --user daemon-reload
+#   systemctl --user start ariadne-desktop
+#
+# Keep this in sync with start-pod.sh — any flag change there must land here too.
+
+[Container]
+Image=localhost/ariadne-desktop:dev
+ContainerName=desktop-runtime
+Pod=ariadne-desktop.pod
+
+# Isolation envelope — must match start-pod.sh.
+UserNS=keep-id
+DropCapability=all
+SecurityLabelDisable=true
+PodmanArgs=--security-opt=no-new-privileges --pids-limit=512 --memory=4g --cpus=3 --shm-size=256m
+
+# Persistent state — must match start-pod.sh.
+Volume=%h/.local/share/ariadne-desktop/home:/home/ariadne
+Volume=%h/.local/share/ariadne-desktop/workspace:/workspace
+Volume=%h/.local/share/ariadne-desktop/run:/run/ariadne
+
+Environment=DESKTOPD_SOCKET=/run/ariadne/desktop.sock
+Environment=DESKTOPD_RUNTIME_DIR=/run/ariadne
+
+[Service]
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

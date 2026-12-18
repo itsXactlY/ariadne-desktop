@@ -1,0 +1,16 @@
+# Application manifest (PLAN.md §8). The daemon launches only `enabled: true`
+# entries, and only what the image actually ships. Browser/editor/files are
+# declared but disabled: their binaries are not in the runtime image yet.
+applications:
+  terminal:
+    executable: /usr/bin/xterm
+    enabled: true
+  browser:
+    executable: /usr/bin/firefox
+    enabled: false   # not installed in image; enable after adding the package
+  editor:
+    executable: /usr/bin/gedit
+    enabled: false   # not installed in image
+  files:
+    executable: /usr/bin/nautilus
+    enabled: false   # not installed in image

@@ -1,0 +1,71 @@
+# ariadne-desktop runtime image — multi-stage, rootless-podman friendly.
+#
+# Base: docker.io/library/debian:stable-slim pinned by digest (reproducibility +
+# the P0 inventory requirement that the image be lean and auditable). The digest
+# below is filled in by scripts/build-image.sh on first build and re-verified
+# against deployment/.build-manifest afterwards.
+#
+# Runtime packages (PLAN.md §13.1/§13.2): Xvfb (X server), i3 (tiling WM),
+# x11vnc (RFB endpoint), xterm (the one enabled application), xauth (cookie
+# generation), dbus-x11 (D-Bus session bus for i3), fonts-dejavu-core (i3 font),
+# procps (pgrep for smoke tests), ca-certificates (future network use).
+#
+# The control-protocol daemon `desktopd` is compiled in `builder` and copied in as
+# a single binary; the runtime stage carries no toolchain.
+#
+# NOTE: the X11 dev libs are present so a future capture backend (libX11/libXtst/
+# libpng, PLAN.md §6) can be compiled against them without a second image build.
+
+# Pinned 2026-12-18 from `podman inspect debian:stable-slim --format '{{.Digest}}'`.
+# build-image.sh records the resolved base in .build-manifest; bump this deliberately.
+ARG DEBIAN_BASE=docker.io/library/debian:stable-slim@sha256:97df7a62b82338f3c67d3a6f6c847ba44759f9c1b825cf58d3239d95a5478700
+
+# ---------------------------------------------------------------------------
+# Stage 1 — builder: compile desktopd from the repo source tree.
+# ---------------------------------------------------------------------------
+FROM ${DEBIAN_BASE} AS builder
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      g++ make \
+      libx11-dev libxext-dev libxtst-dev libpng-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+# Build context is the repo root (scripts/build-image.sh cds there). Only the
+# source needed to link desktopd is copied; .containerignore keeps the rest out.
+COPY Makefile ./
+COPY include ./include
+COPY src ./src
+RUN make BUILD=build build/desktopd
+
+# ---------------------------------------------------------------------------
+# Stage 2 — runtime: the desktop stack + the compiled daemon.
+# ---------------------------------------------------------------------------
+FROM ${DEBIAN_BASE} AS runtime
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      xvfb i3 x11vnc xterm xauth dbus-x11 \
+      fonts-dejavu-core procps ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd -g 1000 ariadne \
+ && useradd -m -u 1000 -g 1000 -s /bin/sh ariadne
+
+COPY --from=builder /src/build/desktopd /usr/local/bin/desktopd
+
+# i3 config + application manifest live at fixed paths the daemon reads.
+COPY --chown=ariadne:ariadne deployment/config/i3.config /etc/ariadne-desktop/i3.config
+COPY --chown=ariadne:ariadne deployment/applications/applications.yaml /etc/ariadne-desktop/applications.yaml
+
+# The control socket + Xauthority cookie + i3 IPC live under the runtime dir,
+# which is a bind mount from the host (persistent across container restart).
+ENV XDG_RUNTIME_DIR=/run/ariadne \
+    DESKTOPD_RUNTIME_DIR=/run/ariadne \
+    DESKTOPD_SOCKET=/run/ariadne/desktop.sock \
+    DESKTOPD_I3_CONFIG=/etc/ariadne-desktop/i3.config
+
+USER ariadne
+WORKDIR /workspace
+
+ENTRYPOINT ["/usr/local/bin/desktopd"]

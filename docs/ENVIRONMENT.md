@@ -27,13 +27,11 @@ irrelevant here, but note podman can reach it.
 | x11vnc | **absent** | container only — install inside image |
 | Xorg | present | n/a |
 
-## Host-side gap — VNC viewer
+## Host-side VNC viewer — RESOLVED 2026-12-18
 
-No `vncviewer` / `tigervncviewer` / `remmina` on the host. PLAN.md §13.4
-requires a native viewer window in the operator's i3. **Action:** operator
-installs a viewer (`sudo pacman -S tigervnc` — viewer side only, no server
-needed). Until then the desktop can be verified headlessly via screenshots
-from `desktopd` + the pod's VNC port probed from the host.
+`vncviewer --version` now reports **TigerVNC Version 1.16.2** (built
+2026-11-10). PLAN.md §13.4's native viewer window is satisfiable:
+`vncviewer 127.0.0.1:5900` once the pod is up. The P0 gap is closed.
 
 Also absent on host: `xterm` — irrelevant, apps run inside the image.
 
@@ -45,6 +43,6 @@ build must stay lean and the build cache monitored.
 
 ## Verdict
 
-P0 exit criteria met except the host viewer package (operator action,
-non-blocking for P1/P2 work). Proceed to subsystem skeleton and
-Containerfile.
+P0 exit criteria fully met — every host-side dependency for P1/P2 is now
+present (rootless podman, docker.io pull, host VNC viewer). Proceed:
+subsystem skeleton, Containerfile, first visible desktop.
