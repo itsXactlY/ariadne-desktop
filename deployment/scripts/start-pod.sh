@@ -2,7 +2,10 @@
 # Start the ariadne-desktop runtime container inside the pod (PLAN.md §13.3, §14).
 #
 # Isolation envelope (PLAN.md §13.3):
-#   --userns=keep-id        map host uid 1000 so bind mounts are owned correctly
+#   userns=keep-id          inherited from the POD (create-pod.sh sets it at pod
+#                           level): host uid 1000 maps through, bind mounts are
+#                           owned correctly. Per-container --userns is rejected
+#                           by podman when joining a pod with an infra container.
 #   --cap-drop=ALL          no capabilities beyond what the user already has
 #   --security-opt          no new privileges
 #   --pids-limit 512        fork-bomb containment
@@ -24,7 +27,6 @@ echo ">> starting ${NAME} in pod ${POD}"
 podman run -d \
   --pod "${POD}" \
   --name "${NAME}" \
-  --userns=keep-id \
   --cap-drop=ALL \
   --security-opt=no-new-privileges \
   --pids-limit=512 \

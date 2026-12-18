@@ -16,6 +16,7 @@ echo ">> (re)creating pod ${POD}"
 podman pod rm --ignore "${POD}" >/dev/null 2>&1 || true
 podman pod create \
   --name "${POD}" \
+  --userns=keep-id \
   --publish "${PUBLISH}"
 
 echo ">> pod created. Start the runtime with scripts/start-pod.sh"

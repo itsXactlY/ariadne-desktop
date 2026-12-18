@@ -32,17 +32,14 @@ check "Xvfb running"   podman exec "${NAME}" pgrep -x Xvfb
 check "i3 running"     podman exec "${NAME}" pgrep -x i3
 check "x11vnc running" podman exec "${NAME}" pgrep -x x11vnc
 
-# 3. i3 answers its IPC socket with a live window tree.
-#    Assumption: desktopd writes the Xauthority cookie to <runtime_dir>/Xauthority
-#    and i3's IPC socket is pinned at /run/ariadne/i3.sock (I3SOCK env — the
-#    name i3 actually reads; I3SOCKET is silently ignored by i3 >= 4.22).
-i3_tree() {
-  podman exec \
-    -e DISPLAY=:0 \
-    -e XAUTHORITY=/run/ariadne/Xauthority \
-    "${NAME}" i3-msg -t get_tree
-}
-check "i3-msg get_tree responds" bash -c "i3_tree | grep -q 'nodes'"
+# 3. i3 answers its IPC socket with a live window tree. i3-msg discovers the
+#    IPC socket via the I3_SOCKET_PATH root-window property, so DISPLAY +
+#    XAUTHORITY (the cookie desktopd writes to <runtime_dir>/Xauthority) is
+#    all it needs. Inlined: bash -c below runs a fresh shell that would not
+#    see a shell function.
+check "i3-msg get_tree responds" \
+  bash -c "podman exec -e DISPLAY=:0 -e XAUTHORITY=/run/ariadne/Xauthority \
+           ${NAME} i3-msg -t get_tree | grep -q '\"nodes\"'"
 
 # 4. VNC endpoint reachable from the host loopback.
 check "VNC port ${VNC_PORT} open on host" \
