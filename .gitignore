@@ -1,0 +1,7 @@
+build/
+*.o
+*.a
+deployment/.build-manifest
+runtime/
+*.sock
+.DS_Store
