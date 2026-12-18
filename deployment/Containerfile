@@ -35,9 +35,14 @@ WORKDIR /src
 # Build context is the repo root (scripts/build-image.sh cds there). Only the
 # source needed to link desktopd is copied; .containerignore keeps the rest out.
 COPY Makefile ./
+COPY mk ./mk
 COPY include ./include
 COPY src ./src
 RUN make BUILD=build build/desktopd
+# Build provenance for deployment/.build-manifest (PLAN.md §15): compiler +
+# flags recorded by the Makefile's manifest-info target, plus the runtime
+# binary hash. scripts/build-image.sh extracts this file after the build.
+RUN { make -s manifest-info; sha256sum build/desktopd; } > /src/build-info.txt
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime: the desktop stack + the compiled daemon.
@@ -47,6 +52,7 @@ FROM ${DEBIAN_BASE} AS runtime
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       xvfb i3 x11vnc xterm xauth dbus-x11 \
+      libx11-6 libxext6 libxtst6 libpng16-16 \
       fonts-dejavu-core procps ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd -g 1000 ariadne \

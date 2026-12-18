@@ -5,6 +5,8 @@
 // strict (§9.1): params must be an object, every required key must be
 // present with the declared type, and unknown keys are rejected.
 
+#include <limits>  // std::numeric_limits (GCC 14 does not pull it in transitively)
+
 #include "desktop/tool_schema.hpp"
 
 namespace desktop {
