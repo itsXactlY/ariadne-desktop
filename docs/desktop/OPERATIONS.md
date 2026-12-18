@@ -1,0 +1,103 @@
+# OPERATIONS — ariadne-desktop
+
+Everything needed to build, run, verify, and recover the desktop pod.
+Host side effects: none beyond podman + one loopback port. Guardrails:
+`docs/GUARDRAILS.md` — read first, obey always.
+
+## 1. Build & test (host)
+
+```sh
+cd ~/projects/ariadne-desktop
+make BUILD=build            # builds desktopd + all test binaries (-Werror)
+make BUILD=build test       # 14 test binaries; all must PASS
+```
+
+## 2. Image build & pod lifecycle
+
+```sh
+deployment/scripts/build-image.sh    # → localhost/ariadne-desktop:dev
+deployment/scripts/create-pod.sh     # (re)creates pod ariadne-desktop; idempotent
+deployment/scripts/start-pod.sh      # starts desktop-runtime in the pod
+deployment/scripts/smoke-test.sh     # acceptance gate; exits nonzero on FAIL
+deployment/scripts/inspect-pod.sh    # state dump
+deployment/scripts/stop-pod.sh       # stops runtime + removes pod (data kept)
+```
+
+Pod: `ariadne-desktop` (userns=keep-id). Runtime container: `desktop-runtime`
+(read-only rootfs, cap-drop ALL, pids 512, 4g/3cpu, shm 256m).
+VNC endpoint: `127.0.0.1:5900` (loopback only).
+Persistent data: `~/.local/share/ariadne-desktop/{home,workspace,run}` —
+never deleted on ordinary shutdown.
+
+## 3. VNC auth provisioning (required since wave 5, §17.10)
+
+desktopd refuses to start x11vnc unless a password file exists. Provision:
+
+```sh
+x11vnc -storepasswd '<password>' ~/.local/share/ariadne-desktop/run/vnc.passwd
+chmod 600 ~/.local/share/ariadne-desktop/run/vnc.passwd
+deployment/scripts/stop-pod.sh && deployment/scripts/create-pod.sh \
+  && deployment/scripts/start-pod.sh
+```
+
+Without the file the desktop still runs fully headless (socket + i3 functional);
+the log line says exactly this.
+
+## 4. Human viewer
+
+```sh
+vncviewer -ViewOnly 127.0.0.1:5900        # host has vncviewer 1.16.2
+# or non-interactively:
+vncviewer -ViewOnly -PasswordFile ~/.local/share/ariadne-desktop/run/vnc.passwd 127.0.0.1:5900
+```
+
+Viewer is view-only; humans observe, agents drive via the control socket.
+
+## 5. Agent control plane
+
+Socket: `~/.local/share/ariadne-desktop/run/desktop.sock` (0600, unix-only).
+Speak §10 (4-byte LE length + opcode) via `src/desktop/client` (built as
+`build/desktop-client`); tools are defined in `src/desktop/tool_schema.cpp`
+and dispatched through DesktopCore.
+
+## 6. Recovery / troubleshooting
+
+| Symptom | Move |
+|---|---|
+| smoke-test FAIL | `podman logs desktop-runtime` — desktopd logs every spawn/exit |
+| VNC port closed | check `vnc.passwd` exists (§3); check `pgrep -x x11vnc` inside container |
+| i3 dead, desktopd alive | supervisor restarts i3 automatically; if loop persists, `stop-pod.sh` + full recreate |
+| Xvfb dead | whole stack restarts via supervisor (`handleCrash`); check shm (256m) |
+| socket missing on host | container down: `podman ps --filter pod=ariadne-desktop` |
+| anything weird | `stop-pod.sh && create-pod.sh && start-pod.sh` — persistent data survives |
+
+Never reach for `pkill`/`killall`/host-side display tools — GUARDRAILS G1.
+Stop = `podman` only.
+
+## 7. Definition of Done — evidence
+
+Each wave's DoD is: tests green, image rebuilt, pod redeployed, smoke gate
+all-PASS, viewer connects, persistence verified across restart, bounds
+verified. Latest evidence is appended below by the operating turn.
+
+### Evidence log
+
+- 2026-12-18 wave 4 (integration): 11/11 test binaries PASS under `-Werror`
+  (commit `750474a`).
+- 2026-12-18 wave 5 (security): 14/14 PASS incl. `desktop_session` VNC-auth
+  path; read-only rootfs + mandatory `vnc.passwd` (commit `3bd0671`).
+- 2026-12-18 wave 6 (docs + skills + live verification): image rebuilt with
+  wave-5 hardening, pod recreated. Evidence, all measured live:
+  - smoke gate 6/6 PASS after rebuild, and 6/6 PASS again after
+    `podman restart desktop-runtime` (stack self-heals).
+  - viewer: TigerVNC 1.16.2 connected + authenticated against
+    127.0.0.1:5900, stayed up 8 s (timeout kill, exit 124).
+  - negative auth test: wrong password → connection reset at handshake on
+    every retry, 0 rects / 0 pixels served (no framebuffer before auth).
+  - persistence: marker file in /workspace survived container restart.
+  - bounds: ReadonlyRootfs=true; CAP_CHOWN/DAC_OVERRIDE/FOWNER/FSETID/KILL/
+    NET_BIND_SERVICE/SETFCAP/SETGID/SETPCAP/SETUID/SYS_CHROOT dropped;
+    no-new-privileges; memory 4 GiB, memsw 8 GiB; pids-limit 512;
+    shm 62.5 MiB; binds limited to home/, workspace/, run/.
+  - in-container user uid=1000(ariadne) under keep-id userns
+    (0→1000); plaintext password files deleted after the test.
