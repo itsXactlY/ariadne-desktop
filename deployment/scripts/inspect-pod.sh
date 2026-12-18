@@ -11,7 +11,8 @@ podman pod ps --filter "name=${POD}" || true
 
 echo
 echo "== containers in pod =="
-podman ps -a --pod "${POD}" --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' || true
+# NOTE: podman 6.x: `ps --pod <name>` is invalid; use --filter pod=.
+podman ps -a --filter "pod=${POD}" --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' || true
 
 echo
 echo "== last 30 log lines (${NAME}) =="

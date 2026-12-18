@@ -41,4 +41,6 @@ podman run -d \
 
 echo ">> waiting 2s for startup"
 sleep 2
-podman ps --pod "${POD}" --format 'table {{.Names}}\t{{.Status}}'
+# NOTE: `podman ps --pod <name>` is invalid in podman 6.x ("takes no
+# arguments"); filtering by pod goes through --filter.
+podman ps --filter "pod=${POD}" --format 'table {{.Names}}\t{{.Status}}'

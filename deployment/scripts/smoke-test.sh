@@ -34,7 +34,8 @@ check "x11vnc running" podman exec "${NAME}" pgrep -x x11vnc
 
 # 3. i3 answers its IPC socket with a live window tree.
 #    Assumption: desktopd writes the Xauthority cookie to <runtime_dir>/Xauthority
-#    and i3's IPC socket is pinned at /run/ariadne/i3.sock (I3SOCKET env).
+#    and i3's IPC socket is pinned at /run/ariadne/i3.sock (I3SOCK env — the
+#    name i3 actually reads; I3SOCKET is silently ignored by i3 >= 4.22).
 i3_tree() {
   podman exec \
     -e DISPLAY=:0 \
