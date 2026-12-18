@@ -487,43 +487,56 @@ bool SessionSupervisor::startSequence() {
     // startI3() so handleCrash can restart i3 alone.
     if (!startI3()) return false;
 
-    // Step 8/9: x11vnc (optional: skipped when disabled or binary missing).
+    // Step 8/9: x11vnc (optional: skipped when disabled, when the binary is
+    // missing, or when no auth file has been provisioned — §17.10 requires the
+    // VNC service to be authenticated).
     if (cfg_.vnc_enabled && binaryExists("x11vnc")) {
-        std::vector<std::string> argv = {
-            "x11vnc", "-display", display_arg,
-            "-rfbport", std::to_string(cfg_.vnc_port),
-            "-localhost", "-viewonly", "-forever", "-shared"};
-        std::string passwd = rundir + "/vnc.passwd";
-        if (fileExists(passwd)) {
-            argv.push_back("-rfbauth");
-            argv.push_back(passwd);
-        }
-        std::vector<std::string> env = {
-            "PATH=/usr/bin:/bin",
-            "DISPLAY=" + display_arg,
-            "XAUTHORITY=" + cookie,
-        };
-        pid_t pid = spawn(ChildHandle::Vnc, argv, env);
-        if (pid < 0) return failAt("vnc:spawn");
-        // Verify VNC readiness = TCP connect to 127.0.0.1:<port> (bounded 5s).
-        bool ready = false;
-        for (int t = 0; t < 5000; t += kSleepTickMs) {
-            if (tcpProbe(cfg_.vnc_port, 200)) { ready = true; break; }
-            for (auto& c : children_) {
-                if (c.role == ChildHandle::Vnc && !c.reaped) {
-                    int status = 0;
-                    if (::waitpid(c.pid, &status, WNOHANG) == c.pid) c.reaped = true;
-                }
-            }
-            sleepMs(kSleepTickMs);
-        }
-        if (!ready) {
-            // VNC is the human-viewer convenience; a missing VNC server does
-            // not make the desktop unusable. Log and continue.
+        const std::string passwd = rundir + "/vnc.passwd";
+        if (!fileExists(passwd)) {
+            // §17.10: "The VNC service is authenticated and bound to host
+            // loopback only." Refuse to start an unauthenticated VNC endpoint.
+            // The operator provisions a password explicitly; until then the
+            // desktop runs headless — the control socket and i3 remain fully
+            // functional, and VNC can be enabled by dropping vnc.passwd into
+            // the runtime dir and restarting the pod.
             std::fprintf(stderr,
-                         "desktopd: x11vnc did not become ready; continuing without VNC\n");
-            for (auto& c : children_)
-                if (c.role == ChildHandle::Vnc) terminate(c);
+                         "desktopd: VNC enabled but %s is missing — VNC NOT started "
+                         "(§17.10 requires authentication). Provision with: "
+                         "x11vnc -storepasswd <pass> %s, then restart the pod.\n",
+                         passwd.c_str(), passwd.c_str());
+        } else {
+            std::vector<std::string> argv = {
+                "x11vnc", "-display", display_arg,
+                "-rfbport", std::to_string(cfg_.vnc_port),
+                "-localhost", "-viewonly", "-forever", "-shared",
+                "-rfbauth", passwd};
+            std::vector<std::string> env = {
+                "PATH=/usr/bin:/bin",
+                "DISPLAY=" + display_arg,
+                "XAUTHORITY=" + cookie,
+            };
+            pid_t pid = spawn(ChildHandle::Vnc, argv, env);
+            if (pid < 0) return failAt("vnc:spawn");
+            // Verify VNC readiness = TCP connect to 127.0.0.1:<port> (bounded 5s).
+            bool ready = false;
+            for (int t = 0; t < 5000; t += kSleepTickMs) {
+                if (tcpProbe(cfg_.vnc_port, 200)) { ready = true; break; }
+                for (auto& c : children_) {
+                    if (c.role == ChildHandle::Vnc && !c.reaped) {
+                        int status = 0;
+                        if (::waitpid(c.pid, &status, WNOHANG) == c.pid) c.reaped = true;
+                    }
+                }
+                sleepMs(kSleepTickMs);
+            }
+            if (!ready) {
+                // VNC is the human-viewer convenience; a missing VNC server does
+                // not make the desktop unusable. Log and continue.
+                std::fprintf(stderr,
+                             "desktopd: x11vnc did not become ready; continuing without VNC\n");
+                for (auto& c : children_)
+                    if (c.role == ChildHandle::Vnc) terminate(c);
+            }
         }
     }
 

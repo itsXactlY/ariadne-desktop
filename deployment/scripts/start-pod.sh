@@ -34,6 +34,8 @@ podman run -d \
   --cpus=3 \
   --shm-size=256m \
   --tmpfs=/tmp:rw,nosuid,noexec \
+  --tmpfs=/var/tmp:rw,nosuid,size=64m \
+  --read-only \
   -v "${DATA_DIR}/home:/home/ariadne" \
   -v "${DATA_DIR}/workspace:/workspace" \
   -v "${DATA_DIR}/run:/run/ariadne" \
