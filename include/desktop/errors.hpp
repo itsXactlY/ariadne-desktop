@@ -93,6 +93,15 @@ public:
     ErrorCode code() const { return code_; }
     const std::string& message() const { return message_; }
 
+    // Re-cast a FAILURE into a different value type, preserving code+message.
+    // Only meaningful on failures (an ok result carries no error to propagate);
+    // used when a helper's result type differs from the caller's, e.g.
+    // DesktopResult<Json> -> DesktopResult<void>.
+    template <class Dst>
+    DesktopResult<Dst> errorAs() const {
+        return DesktopResult<Dst>::makeError(code_, message_);
+    }
+
 private:
     DesktopResult() = default;
     bool ok_ = false;
@@ -121,6 +130,13 @@ public:
     explicit operator bool() const { return ok_; }
     ErrorCode code() const { return code_; }
     const std::string& message() const { return message_; }
+
+    // Re-cast a FAILURE into a different value type, preserving code+message
+    // (mirror of the non-void specialization's errorAs).
+    template <class Dst>
+    DesktopResult<Dst> errorAs() const {
+        return DesktopResult<Dst>::makeError(code_, message_);
+    }
 
 private:
     DesktopResult() = default;

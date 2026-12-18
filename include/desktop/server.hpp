@@ -10,6 +10,7 @@
 //  - Bounded reads/writes with a request deadline (default 10s).
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,14 @@ public:
 
     bool running() const { return fd_ >= 0; }
 
+    // Install the native-tool handler (§11). Every request whose method starts
+    // with "desktop_" is routed to it; the handler may attach a binary payload
+    // (e.g. the screenshot) to out_frame. Other methods keep their built-in
+    // handling. No handler installed -> desktop_* fails with NotReady.
+    using FrameHandler = std::function<DesktopResult<Json>(const RequestEnvelope&,
+                                                           WireFrame& out_frame)>;
+    void setHandler(FrameHandler handler);
+
 private:
     void acceptIfPossible();
     void handleClientReadable();
@@ -50,6 +59,7 @@ private:
 
     SessionSupervisor& supervisor_;
     ServerConfig cfg_;
+    FrameHandler handler_;
     int fd_ = -1;          // listening socket
     int client_fd_ = -1;   // current (only) client, -1 when idle
     FrameReader reader_;   // resumable reassembly for the current client

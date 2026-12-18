@@ -110,6 +110,30 @@ void DesktopServer::processFrame(const WireFrame& frame) {
     WireFrame resp_frame;
     if (!parseRequest(frame.metadata, req, err)) {
         resp_frame = buildErrorFrame("", ErrorCode::ProtocolError, err);
+    } else if (req.method.compare(0, 8, "desktop_") == 0) {
+        // §11 native-tool surface: route to the installed handler. It owns
+        // validation (tool_schema) and may attach a binary payload to
+        // resp_frame (desktop_snapshot -> PNG).
+        if (!handler_) {
+            resp_frame = buildErrorFrame(req.request_id, ErrorCode::NotReady,
+                                         "no native tool handler installed");
+        } else {
+            const DesktopResult<Json> r = handler_(req, resp_frame);
+            if (r.isOk()) {
+                ResponseEnvelope env;
+                env.request_id = req.request_id;
+                env.ok = true;
+                env.data = r.value();
+                if (env.data.isObject() && env.data.contains("revision") &&
+                    env.data["revision"].isNumber()) {
+                    env.revision = static_cast<std::uint64_t>(
+                        env.data["revision"].asInteger());
+                }
+                resp_frame.metadata = encodeResponse(env);
+            } else {
+                resp_frame = buildErrorFrame(req.request_id, r.code(), r.message());
+            }
+        }
     } else if (req.method == "health") {
         ResponseEnvelope resp;
         resp.request_id = req.request_id;
@@ -128,6 +152,10 @@ void DesktopServer::processFrame(const WireFrame& frame) {
     }
     out_buf_ = encodeFrame(resp_frame);
     out_pos_ = 0;
+}
+
+void DesktopServer::setHandler(FrameHandler handler) {
+    handler_ = std::move(handler);
 }
 
 bool DesktopServer::writeResponse(const WireFrame& frame) {

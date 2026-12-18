@@ -57,6 +57,13 @@ public:
         if (idx >= a_->size()) a_->resize(idx + 1);
         return (*a_)[idx];
     }
+    // Read-only access: missing key yields a stable null Json (never mutates).
+    const Json& operator[](const std::string& key) const {
+        static const Json kNull;
+        if (type_ != Type::Object || !o_) return kNull;
+        const auto it = o_->find(key);
+        return it == o_->end() ? kNull : it->second;
+    }
     void pushBack(Json v) {
         if (type_ != Type::Array) { type_ = Type::Array; a_ = std::make_shared<Array>(); }
         a_->push_back(std::move(v));

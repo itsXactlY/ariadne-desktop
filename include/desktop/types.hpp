@@ -49,4 +49,22 @@ struct DesktopSnapshot {
     std::string focused_workspace;
 };
 
+// Compact window state used for verification and diffing (PLAN.md §10.1):
+// the transport-free shape of a DesktopSnapshot at a revision.
+struct WindowSnapshot {
+    Revision revision = 0;
+    std::vector<WindowInfo> windows;
+    std::string focused_window_title;
+    std::string focused_workspace;
+};
+
+// The observed evidence for a single window (PLAN.md §10.2-10.5).
+struct WindowEvidence {
+    WindowId id = 0;
+    std::string title;
+    Rect geometry{};
+    WorkspaceId workspace;
+    bool visible = false;
+};
+
 }  // namespace desktop
