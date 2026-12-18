@@ -81,6 +81,28 @@ void sync(::Display* xconn) {
     ::XSync(xconn, False);
 }
 
+// US-ANSI shifted key levels for printable ASCII (index = ch - 0x20):
+// true when the character lives on the shifted level of its key.
+constexpr bool kShiftTable[95] = {
+    false, false, false, false, false, false, false, false,  // sp ! " # $ % & '
+    false, false, false, false, false, false, false, false,  // ( ) * + , - . /
+    false, false, false, false, false, false, false, false,  // 0..7
+    false, false,                                            // 8 9
+    false, false, false, false, false, false,                // : ; < = > ?
+    true,                                                    // @
+    true, true, true, true, true, true, true, true, true,    // A..I
+    true, true, true, true, true, true, true, true,          // J..Q
+    true, true, true, true, true, true, true, true, true,    // R..Z
+    false, false, false, false, true,                        // [ \ ] ^ _
+    true,                                                    // `
+    false, false, false, false, false, false, false, false,  // a..h
+    false, false, false, false, false, false, false, false,  // i..p
+    false, false, false, false, false, false, false, false,  // q..x
+    false, false, false,                                     // y z {
+    true, false, true,                                       // | } ~
+};
+static_assert(sizeof(kShiftTable) == 95, "shift table covers 0x20..0x7e");
+
 }  // namespace
 
 struct X11Input::Display {
@@ -237,13 +259,58 @@ DesktopResult<void> X11Input::keyCombo(const std::vector<std::string>& keysyms) 
 
 DesktopResult<void> X11Input::typeText(ClipboardService& clipboard,
                                        const std::string& utf8) {
+    if (utf8.empty()) {
+        return DesktopResult<void>::makeOk();
+    }
+    // Printable ASCII goes per character through XTEST keysyms: in the X11
+    // latin1 range (0x20..0x7e) the KeySym IS the ASCII code. Deterministic
+    // and tty-clean — the old clipboard+ctrl+v path is actively wrong for
+    // terminals: urxvt's tty runs IEXTEN, so ^V is the line discipline's
+    // lnext ("quote next character") and every type() armed a stray
+    // literal-next that corrupted later input.
+    const bool ascii =
+        std::all_of(utf8.begin(), utf8.end(), [](unsigned char c) {
+            return c >= 0x20 && c < 0x7f;
+        });
+    if (ascii) {
+        if (!isOpen()) {
+            return DesktopResult<void>::makeError(ErrorCode::NotReady,
+                                                  "X11Input not open");
+        }
+        if (!xConnAlive(display_->xconn)) {
+            return DesktopResult<void>::makeError(
+                ErrorCode::Unavailable, "X connection lost: display died");
+        }
+        const KeyCode shiftKc =
+            ::XKeysymToKeycode(display_->xconn, resolveKeysym("shift"));
+        for (const unsigned char c : utf8) {
+            const KeyCode kc =
+                ::XKeysymToKeycode(display_->xconn, static_cast<KeySym>(c));
+            if (kc == 0) continue;  // unrepresentable on this layout
+            if (kShiftTable[c - 0x20]) {
+                // Shift down, tap the key, release — always in that order,
+                // so a tap can never escape the modifier (guaranteed release).
+                ::XTestFakeKeyEvent(display_->xconn, shiftKc, True, kNow);
+                sync(display_->xconn);
+                ::XTestFakeKeyEvent(display_->xconn, kc, True, kNow);
+                ::XTestFakeKeyEvent(display_->xconn, kc, False, kNow);
+                ::XTestFakeKeyEvent(display_->xconn, shiftKc, False, kNow);
+            } else {
+                ::XTestFakeKeyEvent(display_->xconn, kc, True, kNow);
+                sync(display_->xconn);
+                ::XTestFakeKeyEvent(display_->xconn, kc, False, kNow);
+            }
+            sync(display_->xconn);
+        }
+        return DesktopResult<void>::makeOk();
+    }
+    // Non-ASCII: clipboard + paste chord. shift+Insert pastes CLIPBOARD in
+    // urxvt with no tty side effects.
     auto set = clipboard.setText(utf8);
     if (!set.isOk()) {
         return DesktopResult<void>::makeError(set.code(), set.message());
     }
-    // Paste via the clipboard: never synthesize per-character keysyms.
-    const std::vector<std::string> paste = {"ctrl", "v"};
-    return keyCombo(paste);
+    return keyCombo({"shift", "insert"});
 }
 
 Point X11Input::resolveTarget(const WindowInfo& w, int dx, int dy) {

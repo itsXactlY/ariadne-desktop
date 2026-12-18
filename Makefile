@@ -7,7 +7,7 @@ include mk/desktop.mk
 .DEFAULT_GOAL := all
 .PHONY: all test clean manifest-info
 
-all: $(BUILD)/desktopd $(TEST_BINS)
+all: $(BUILD)/desktopd $(BUILD)/desktop-cli $(TEST_BINS)
 
 test: $(TEST_BINS)
 	@mkdir -p $(BUILD)/tmp; fail=0; \

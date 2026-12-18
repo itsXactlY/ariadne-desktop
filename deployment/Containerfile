@@ -6,9 +6,11 @@
 # against deployment/.build-manifest afterwards.
 #
 # Runtime packages (PLAN.md §13.1/§13.2): Xvfb (X server), i3 (tiling WM),
-# x11vnc (RFB endpoint), xterm (the one enabled application), xauth (cookie
-# generation), dbus-x11 (D-Bus session bus for i3), fonts-dejavu-core (i3 font),
-# procps (pgrep for smoke tests), ca-certificates (future network use).
+# x11vnc (RFB endpoint), rxvt-unicode + fastfetch (the one enabled
+# application + its banner), xauth (cookie generation), dbus-x11 (D-Bus
+# session bus for i3), fonts-dejavu-core (i3 font + terminal font), procps
+# (pgrep for smoke tests), ca-certificates (future network use).
+# xterm is gone: the terminal is urxvt, tiled like every other window.
 #
 # The control-protocol daemon `desktopd` is compiled in `builder` and copied in as
 # a single binary; the runtime stage carries no toolchain.
@@ -33,16 +35,17 @@ RUN apt-get update \
 
 WORKDIR /src
 # Build context is the repo root (scripts/build-image.sh cds there). Only the
-# source needed to link desktopd is copied; .containerignore keeps the rest out.
+# source needed to link desktopd + desktop-cli is copied; .containerignore
+# keeps the rest out.
 COPY Makefile ./
 COPY mk ./mk
 COPY include ./include
 COPY src ./src
-RUN make BUILD=build build/desktopd
+RUN make BUILD=build build/desktopd build/desktop-cli
 # Build provenance for deployment/.build-manifest (PLAN.md §15): compiler +
 # flags recorded by the Makefile's manifest-info target, plus the runtime
 # binary hash. scripts/build-image.sh extracts this file after the build.
-RUN { make -s manifest-info; sha256sum build/desktopd; } > /src/build-info.txt
+RUN { make -s manifest-info; sha256sum build/desktopd build/desktop-cli; } > /src/build-info.txt
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime: the desktop stack + the compiled daemon.
@@ -51,7 +54,7 @@ FROM ${DEBIAN_BASE} AS runtime
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      xvfb i3 x11vnc xterm xauth dbus-x11 i3status rxvt-unicode fastfetch \
+      xvfb i3 x11vnc xauth dbus-x11 i3status rxvt-unicode fastfetch \
       libx11-6 libxext6 libxtst6 libpng16-16 \
       fonts-dejavu-core procps ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
@@ -61,6 +64,7 @@ RUN groupadd -g 1000 ariadne \
  && install -d -o ariadne -g ariadne /var/lib/ariadne/fastfetch
 
 COPY --from=builder /src/build/desktopd /usr/local/bin/desktopd
+COPY --from=builder /src/build/desktop-cli /usr/local/bin/desktop-cli
 
 # i3 config, i3status bar config + application manifest live at fixed paths
 # the daemon and i3 read.

@@ -65,6 +65,12 @@ $(BUILD):
 $(BUILD)/desktopd: $(DESKTOP_SRC) $(DESKTOP_HDR) src/desktopd/desktopd_main.cpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(DESKTOP_SRC) src/desktopd/desktopd_main.cpp $(LDLIBS) -o $@
 
+# desktop-cli: the inventory clerk — native UDS client for the daemon's
+# verb surface (status/snapshot/launch/focus/type/key/close/wait/clipboard).
+# Same subsystem sources as desktopd; only the main differs.
+$(BUILD)/desktop-cli: $(DESKTOP_SRC) $(DESKTOP_HDR) src/desktop/cli.cpp | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(DESKTOP_SRC) src/desktop/cli.cpp $(LDLIBS) -o $@
+
 # Each test links the same subsystem sources minus the daemon main.
 $(BUILD)/dd_%_tests: tests/%_test.cpp $(DESKTOP_SRC) $(DESKTOP_HDR) tests/test_common.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) $< $(DESKTOP_SRC) $(LDLIBS) -o $@

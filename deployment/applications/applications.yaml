@@ -4,12 +4,15 @@
 # `args` is an optional JSON-style flow array (single line, double-quoted,
 # exec'd directly, no shell) — the terminal carries the Hermelin-on-castle
 # look: slate background, light text, amber cursor, DejaVu Sans Mono, and a
-# title that shows up in i3's centered border title.
+# title that shows up in i3's centered border title. These argv MUST stay
+# byte-identical to deployment/config/desktop-start.sh (TERM_ARGS): one
+# terminal, one identity, whether launched by i3 autostart or by the
+# desktop_launch IPC verb.
 applications:
   terminal:
     executable: /usr/bin/urxvt
     enabled: true
-    args: ["-fa", "DejaVu_Sans_Mono:size=13", "-bg", "#14141c", "-fg", "#b8b8cc", "-xrm", "URxvt*cursorColor:#f5b731", "-title", "ariadne@castle"]
+    args: ["-fa", "DejaVu Sans Mono", "-fs", "13", "-bg", "#14141c", "-fg", "#b8b8cc", "-xrm", "URxvt*cursorColor:#f5b731", "-title", "ariadne@castle"]
   browser:
     executable: /usr/bin/firefox
     enabled: false   # not installed in image; enable after adding the package

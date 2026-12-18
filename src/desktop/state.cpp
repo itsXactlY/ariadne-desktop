@@ -61,6 +61,20 @@ bool boolField(const Json& node, const char* key) {
     return v && v->isBool() && v->asBool();
 }
 
+// i3's tree does not use a boolean for floating: the field is the enum
+// string "auto_off" | "auto_on" | "user_on" | "user_off" (i3 >= 4.22).
+// boolField() would silently read every window as tiled, so the inventory
+// could never report a floated window. Floating iff the con ends up in the
+// floating placement: "user_on" (user floated it) or "auto_on" (constraints
+// or window type forced it). "user_off" pins a formerly-floated con back
+// into the tiling tree and must read as tiled.
+bool floatingField(const Json& node, const char* key) {
+    const Json* v = objField(node, key);
+    if (!v || !v->isString()) return false;
+    const std::string s = v->asString();
+    return s == "auto_on" || s == "user_on";
+}
+
 int intField(const Json& node, const char* key, int fallback = 0) {
     const Json* v = objField(node, key);
     if (v && v->isNumber()) return static_cast<int>(v->asNumber());
@@ -127,8 +141,9 @@ void DesktopState::walkNode(const Json& node, int base_x, int base_y,
         // i3 >= 4.16 has no "visible" field in the tree; visibility is
         // resolved in applyTree() from the focused workspace(s).
         info.visible = false;
-        // Window nodes carry their own "floating" flag (i3 4.25 tree schema).
-        info.floating = boolField(node, "floating");
+        // Window nodes carry their own "floating" placement (i3 tree schema:
+        // enum string, not boolean — see floatingField()).
+        info.floating = floatingField(node, "floating");
         rectAbsolute(node, base_x, base_y, info.geometry);
         windows_.push_back(std::move(info));
         // Window leaves have no children to recurse into.

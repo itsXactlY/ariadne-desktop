@@ -10,7 +10,7 @@ here is host-side; the image itself is built from the repo root context.
 | `Containerfile` | multi-stage: `builder` compiles `desktopd`, `runtime` carries the X stack + the binary |
 | `.containerignore` | keeps `.git`, docs, build output out of the context |
 | `config/i3.config` | minimal valid i3 config (no bar, no autostart) |
-| `applications/applications.yaml` | §8 app manifest; only `terminal` (xterm) is enabled |
+| `applications/applications.yaml` | §8 app manifest; only `terminal` (urxvt) is enabled |
 | `scripts/build-image.sh` | builds `localhost/ariadne-desktop:dev` + writes `.build-manifest` |
 | `scripts/create-pod.sh` | (re)creates the `ariadne-desktop` pod, loopback VNC publish |
 | `scripts/start-pod.sh` | runs `desktop-runtime` in the pod with the isolation envelope |

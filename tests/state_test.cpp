@@ -19,7 +19,7 @@ namespace {
 //    │    │    └── window 12345 "Firefox Docs" (rect 5,5 640x480, focused)
 //    │    │        -> absolute (105,55 640x480)
 //    │    └── floating_nodes: window 222 "Terminal" (rect 10,20 300x200,
-//    │        floating=true) -> absolute (110,70 300x200)
+//    │        floating="user_on") -> absolute (110,70 300x200)
 //    └── workspace "2: web" (rect 0,0 1280x1024)
 //         ├── window 333 "Web" (not on the focused workspace)
 //         └── window 444 "Firefox Backup" (for ambiguity tests)
@@ -58,7 +58,7 @@ Json makeTree() {
     r2["height"] = Json::integer(200);
     win222["rect"] = r2;
     win222["focused"] = Json::boolean(false);
-    win222["floating"] = Json::boolean(true);
+    win222["floating"] = Json::string("user_on");  // i3: enum string, not bool
 
     Json split = Json::object(Json::Object{});
     split["type"] = Json::string("con");
@@ -291,6 +291,67 @@ int main() {
         // Re-applying the same tree after reset bumps from 0 again.
         CHECK(st.applyTree(makeTree(), kWorkspaces, err).isOk());
         CHECK_EQ(st.revision(), 1u);
+    }
+
+    // --- floating placement: i3 enum strings, not booleans ------------------
+    {
+        // i3 >= 4.22 reports "floating" as auto_off|auto_on|user_on|user_off.
+        // The inventory must map exactly {auto_on, user_on} to floating and
+        // {auto_off, user_off} to tiled (floatingField() in state.cpp).
+        auto win = [](std::int64_t id, const char* fl) {
+            Json w = Json::object(Json::Object{});
+            w["type"] = Json::string("con");
+            w["window"] = Json::integer(id);
+            Json props = Json::object(Json::Object{});
+            props["class"] = Json::string("urxvt");
+            props["title"] = Json::string("win");
+            w["window_properties"] = props;
+            Json r = Json::object(Json::Object{});
+            r["x"] = Json::integer(0);
+            r["y"] = Json::integer(0);
+            r["width"] = Json::integer(100);
+            r["height"] = Json::integer(100);
+            w["rect"] = r;
+            w["focused"] = Json::boolean(false);
+            w["floating"] = Json::string(fl);
+            return w;
+        };
+        Json ws = Json::object(Json::Object{});
+        ws["type"] = Json::string("workspace");
+        ws["name"] = Json::string("1: main");
+        ws["focused"] = Json::boolean(true);
+        Json rw = Json::object(Json::Object{});
+        rw["x"] = Json::integer(0);
+        rw["y"] = Json::integer(0);
+        rw["width"] = Json::integer(1600);
+        rw["height"] = Json::integer(900);
+        ws["rect"] = rw;
+        Json::Array tiled;
+        tiled.push_back(win(1, "auto_off"));
+        ws["nodes"] = Json::array(tiled);
+        Json::Array floated;
+        floated.push_back(win(2, "user_on"));
+        floated.push_back(win(3, "auto_on"));
+        floated.push_back(win(4, "user_off"));
+        ws["floating_nodes"] = Json::array(floated);
+        Json root = Json::object(Json::Object{});
+        root["type"] = Json::string("root");
+        Json::Array roots;
+        roots.push_back(ws);
+        root["nodes"] = Json::array(roots);
+
+        DesktopState st2;
+        std::string err2;
+        CHECK(st2.applyTree(root, {"1: main"}, err2).isOk());
+        const WindowInfo* w1 = st2.find(1);
+        const WindowInfo* w2 = st2.find(2);
+        const WindowInfo* w3 = st2.find(3);
+        const WindowInfo* w4 = st2.find(4);
+        CHECK(w1 && w2 && w3 && w4);
+        if (w1) CHECK(!w1->floating);  // auto_off: tiled
+        if (w2) CHECK(w2->floating);   // user_on: floated by user
+        if (w3) CHECK(w3->floating);   // auto_on: floated by constraints
+        if (w4) CHECK(!w4->floating);  // user_off: pinned back into tiling
     }
 
     return ddtest::finish("state");

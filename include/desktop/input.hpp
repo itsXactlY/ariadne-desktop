@@ -10,9 +10,10 @@
 //  - keyCombo takes keysym names resolvable by XStringToKeysym ("ctrl",
 //    "shift", "return", "F5", "a", ...). Press order = given order, release
 //    = reverse order.
-//  - typeText(): sets CLIPBOARD (and PRIMARY) via ClipboardService and
-//    dispatches the paste chord (ctrl+v). Never synthesizes per-character
-//    keysyms for non-ASCII.
+//  - typeText(): printable ASCII is typed per character via XTEST keysyms
+//    (deterministic, no tty side effects). Non-ASCII sets CLIPBOARD via
+//    ClipboardService and dispatches the paste chord (shift+Insert).
+//    ctrl+v is never sent: urxvt's tty runs IEXTEN, where ^V is lnext.
 //  - Single-threaded; daemon thread only.
 
 #include <string>
