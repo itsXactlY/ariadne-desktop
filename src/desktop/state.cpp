@@ -5,6 +5,7 @@
 #include "desktop/state.hpp"
 
 #include <cctype>
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -85,7 +86,8 @@ void rectAbsolute(const Json& node, int base_x, int base_y, Rect& out) {
 }  // namespace
 
 void DesktopState::walkNode(const Json& node, int base_x, int base_y,
-                            const std::string& workspace_so_far) {
+                            const std::string& workspace_so_far,
+                            std::vector<std::string>* focused_ws_out) {
     if (!node.isObject()) return;
 
     std::string workspace = workspace_so_far;
@@ -93,6 +95,10 @@ void DesktopState::walkNode(const Json& node, int base_x, int base_y,
     if (node_type == "workspace") {
         const std::string name = stringField(node, "name");
         if (!name.empty()) workspace = name;
+        // i3 marks the currently displayed workspace of an output focused.
+        if (focused_ws_out && !name.empty() && boolField(node, "focused")) {
+            focused_ws_out->push_back(name);
+        }
     }
 
     // Window node: identified by the _NET_WM window property.
@@ -118,8 +124,11 @@ void DesktopState::walkNode(const Json& node, int base_x, int base_y,
         info.app_class = std::move(app_class);
         info.workspace = workspace;
         info.focused = boolField(node, "focused");
-        info.visible = boolField(node, "visible");
-        info.floating = false;  // not distinguishable from the tree alone
+        // i3 >= 4.16 has no "visible" field in the tree; visibility is
+        // resolved in applyTree() from the focused workspace(s).
+        info.visible = false;
+        // Window nodes carry their own "floating" flag (i3 4.25 tree schema).
+        info.floating = boolField(node, "floating");
         rectAbsolute(node, base_x, base_y, info.geometry);
         windows_.push_back(std::move(info));
         // Window leaves have no children to recurse into.
@@ -139,13 +148,13 @@ void DesktopState::walkNode(const Json& node, int base_x, int base_y,
     if (const Json* children = objField(node, "nodes");
         children && children->isArray()) {
         for (const Json& child : children->asArray()) {
-            walkNode(child, child_x, child_y, workspace);
+            walkNode(child, child_x, child_y, workspace, focused_ws_out);
         }
     }
     if (const Json* floating = objField(node, "floating_nodes");
         floating && floating->isArray()) {
         for (const Json& child : floating->asArray()) {
-            walkNode(child, child_x, child_y, workspace);
+            walkNode(child, child_x, child_y, workspace, focused_ws_out);
         }
     }
 }
@@ -160,16 +169,17 @@ DesktopResult<void> DesktopState::applyTree(
 
     std::vector<WindowInfo> previous;
     windows_.swap(previous);  // walk into windows_; keep old table for the diff
+    std::vector<std::string> focused_ws_candidates;
     if (const Json* nodes = objField(tree, "nodes"); nodes && nodes->isArray()) {
         for (const Json& child : nodes->asArray()) {
-            // Root-level containers are workspaces; their name is the
-            // workspace name.
+            // Root-level containers are outputs; walkNode picks up the
+            // workspace names below them.
             std::string ws = stringField(child, "name");
-            walkNode(child, 0, 0, ws);
+            walkNode(child, 0, 0, ws, &focused_ws_candidates);
         }
     } else {
         // No nodes: degenerate but structurally valid tree.
-        walkNode(tree, 0, 0, std::string());
+        walkNode(tree, 0, 0, std::string(), &focused_ws_candidates);
     }
 
     std::string fresh_focus_ws;
@@ -178,6 +188,19 @@ DesktopResult<void> DesktopState::applyTree(
             fresh_focus_ws = w.workspace;
             break;
         }
+    }
+
+    // Visibility derivation: a window is visible iff it lives in a workspace
+    // the tree marks focused. When no workspace node declares focus (empty
+    // trees, synthetic fixtures), fall back to the focused window's
+    // workspace.
+    if (focused_ws_candidates.empty() && !fresh_focus_ws.empty()) {
+        focused_ws_candidates.push_back(fresh_focus_ws);
+    }
+    for (WindowInfo& w : windows_) {
+        w.visible = std::find(focused_ws_candidates.begin(),
+                              focused_ws_candidates.end(),
+                              w.workspace) != focused_ws_candidates.end();
     }
 
     // windows_ now holds the new table; previous holds the old one.

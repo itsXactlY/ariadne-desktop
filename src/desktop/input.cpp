@@ -10,6 +10,7 @@
 #include "desktop/input.hpp"
 
 #include "desktop/clipboard.hpp"
+#include "desktop/x_alive.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -121,7 +122,7 @@ DesktopResult<void> X11Input::open(const std::string& display,
 void X11Input::close() {
     if (display_ == nullptr) return;
     if (display_->xconn != nullptr) {
-        ::XCloseDisplay(display_->xconn);
+        xCloseDisplayMaybeDead(display_->xconn);
     }
     delete display_;
     display_ = nullptr;
@@ -132,6 +133,10 @@ DesktopResult<void> X11Input::move(int root_x, int root_y) {
     if (!isOpen()) {
         return DesktopResult<void>::makeError(ErrorCode::NotReady,
                                               "X11Input not open");
+    }
+    if (!xConnAlive(display_->xconn)) {
+        return DesktopResult<void>::makeError(
+            ErrorCode::Unavailable, "X connection lost: display died");
     }
     ::XTestFakeMotionEvent(display_->xconn, display_->screen, root_x, root_y,
                            kNow);
@@ -144,6 +149,10 @@ DesktopResult<void> X11Input::click(int root_x, int root_y, bool right,
     if (!isOpen()) {
         return DesktopResult<void>::makeError(ErrorCode::NotReady,
                                               "X11Input not open");
+    }
+    if (!xConnAlive(display_->xconn)) {
+        return DesktopResult<void>::makeError(
+            ErrorCode::Unavailable, "X connection lost: display died");
     }
     // Move first (best effort — if the motion fails the connection is broken
     // anyway and the releases below still execute).
@@ -165,6 +174,10 @@ DesktopResult<void> X11Input::scroll(int root_x, int root_y, int clicks) {
         return DesktopResult<void>::makeError(ErrorCode::NotReady,
                                               "X11Input not open");
     }
+    if (!xConnAlive(display_->xconn)) {
+        return DesktopResult<void>::makeError(
+            ErrorCode::Unavailable, "X connection lost: display died");
+    }
     if (clicks == 0) {
         return DesktopResult<void>::makeError(ErrorCode::InvalidRequest,
                                               "scroll clicks == 0");
@@ -185,6 +198,10 @@ DesktopResult<void> X11Input::keyCombo(const std::vector<std::string>& keysyms) 
     if (!isOpen()) {
         return DesktopResult<void>::makeError(ErrorCode::NotReady,
                                               "X11Input not open");
+    }
+    if (!xConnAlive(display_->xconn)) {
+        return DesktopResult<void>::makeError(
+            ErrorCode::Unavailable, "X connection lost: display died");
     }
     if (keysyms.empty()) {
         return DesktopResult<void>::makeError(ErrorCode::InvalidRequest,

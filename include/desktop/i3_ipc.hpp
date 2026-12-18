@@ -2,10 +2,22 @@
 // I3IpcClient — native i3 IPC framing + client (PLAN.md §5).
 //
 // Wire format (i3-ipc, little-endian):
-//   uint32 magic 0x69332d69 | uint32 payload_length | uint32 message_type | payload
-// Message types: 0=command, 1=get_value, 2=subscribe, 3=unsubscribe, 4=ping,
-// 5=pong. Event wire types: 0=workspace, 1=output, 2=mode, 3=window,
-// 4=barconfig. Payloads are JSON (except pong: JSON with version fields).
+//   6-byte magic "i3-ipc" | uint32 payload_length | uint32 message_type | payload
+//
+// Message types (verified empirically against i3 4.25.1 on 2026-12-18;
+// matches i3 src/ipc.h):
+//    0 COMMAND            req <raw command string>  reply [{"success":bool,...}]
+//    1 GET_WORKSPACES     req []                    reply [workspace,...]
+//    2 SUBSCRIBE          req ["window",...]        reply {"success":true}
+//    3 GET_OUTPUTS        req []                    reply [output,...]
+//    4 GET_TREE           req {}                    reply tree object
+//    5 GET_MARKS          req []                    reply []
+//    6 GET_BAR_CONFIG     req {}                    reply bar config
+//    7 GET_VERSION        req {}                    reply version object
+//    8 GET_BINDING_MODES  9 GET_CONFIG  10 SEND_TICKET  11 SYNC
+// Replies echo the request type (no high bit set). i3 has NO UNSUBSCRIBE and
+// NO PING/PONG: a subscription ends only when the socket is closed.
+// Event wire types: 0=workspace, 1=output, 2=mode, 3=window, 4=barconfig.
 //
 // Ownership/contract:
 //  - Single-threaded; used from the daemon poll loop only. No std::mutex.
@@ -14,8 +26,11 @@
 //    collected events. Connection loss (EOF/parse error) -> connected()==false;
 //    the caller must reconnect() and re-SUBSCRIBE (subscriptions do not
 //    survive reconnect; the client never silently duplicates them).
+//  - subscribe() sends a type-2 request and consumes i3's {"success":true}
+//    reply. There is no UNSUBSCRIBE: to stop the event stream, disconnect().
 //  - While subscribed, the socket carries an event stream: use pump() only.
-//    Synchronous command()/getValue()/ping() are for the pre-subscribe phase.
+//    Synchronous command()/getTree()/getWorkspaces()/version() are for the
+//    pre-subscribe phase.
 
 #include <cstdint>
 #include <string>
@@ -26,16 +41,24 @@
 
 namespace desktop {
 
-constexpr std::uint32_t kI3Magic = 0x69332d69u;  // "i3-ipc" LE
+// First four bytes of the 6-byte "i3-ipc" magic, read as LE32. The wire
+// always carries the full literal; this constant exists for reference only.
+constexpr std::uint32_t kI3Magic = 0x692d3369u;
 constexpr std::size_t kMaxI3PayloadBytes = 8u << 20;
 
 enum class I3MsgType : std::uint32_t {
     Command = 0,
-    GetValue = 1,
-    Subscribe = 2,
-    Unsubscribe = 3,
-    Ping = 4,
-    Pong = 5,
+    GetWorkspaces = 1,   // request []                    -> [workspace,...]
+    Subscribe = 2,       // request ["window",...]        -> {"success":true}
+    GetOutputs = 3,
+    GetTree = 4,         // request {}                    -> tree object
+    GetMarks = 5,
+    GetBarConfig = 6,
+    GetVersion = 7,      // request {}                    -> version object
+    GetBindingModes = 8,
+    GetConfig = 9,
+    SendTicket = 10,
+    Sync = 11,
 };
 
 enum class I3EventType : std::uint32_t {
@@ -101,19 +124,28 @@ public:
     bool pump(std::vector<I3Event>& out, int poll_ms = 0);
 
     // Pre-subscribe synchronous round trips (deadline-bounded).
-    // command("get_tree", {}) etc. Returns the parsed reply payload.
-    DesktopResult<Json> command(const std::string& name, const Json& payload,
-                                int timeout_ms);
-    DesktopResult<Json> getValue(const std::string& name, const Json& payload,
-                                 int timeout_ms);
-    DesktopResult<Json> ping(int timeout_ms);
+    // command() sends a type-0 COMMAND request whose payload is the RAW
+    // command string in i3 config syntax (verified against i3 4.25.1:
+    // src/ipc.c run_command feeds the payload bytes verbatim into
+    // parse_command(); a JSON object is a parse error). To target a window,
+    // prefix with criteria, e.g. [id="0x600001"] focus. i3 replies with a
+    // one-element array [{"success":bool,...}]; success=false is surfaced as
+    // ErrorCode::CommandFailed carrying i3's error text.
+    DesktopResult<Json> command(const std::string& raw_command, int timeout_ms);
+    // GET_TREE (type 4): full tree of workspaces/containers/windows.
+    DesktopResult<Json> getTree(int timeout_ms);
+    // GET_WORKSPACES (type 1): array of workspace objects.
+    DesktopResult<Json> getWorkspaces(int timeout_ms);
+    // GET_VERSION (type 7): liveness probe + version info.
+    DesktopResult<Json> version(int timeout_ms);
 
-    // Subscribe to event types. After success, only pump() may read the
-    // socket; subscriptions are replayed by the caller after reconnect.
+    // Subscribe to event types (type 2). i3 replies {"success":true} (or
+    // {"success":false,"error":...}); the reply is consumed here. There is no
+    // UNSUBSCRIBE in i3: to stop the stream, disconnect() (clears the flag).
+    // After a successful subscribe, only pump() may read the socket;
+    // subscriptions are replayed by the caller after reconnect.
     DesktopResult<void> subscribe(const std::vector<I3EventType>& types,
                                   int timeout_ms);
-    DesktopResult<void> unsubscribe(const std::vector<I3EventType>& types,
-                                    int timeout_ms);
 
 private:
     bool sendFrame(std::uint32_t type, const std::string& payload, int timeout_ms);

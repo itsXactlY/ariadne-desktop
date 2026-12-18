@@ -251,15 +251,24 @@ void SessionSupervisor::stopAll() {
 }
 
 void SessionSupervisor::reapDead() {
+    // Reap only this supervisor's own children. waitpid(-1) would also steal
+    // the deaths of any other SessionSupervisor sharing the process (the
+    // integration test runs two), and a stolen reap is lost for good: the pid
+    // is gone before the owning supervisor can attribute it, so that child's
+    // crash never fires and its health never transitions. Every live child is
+    // tracked in children_ (spawn() pushes immediately; the xauth helper is
+    // reaped synchronously and erased), so per-pid reaping misses nothing.
     int status = 0;
-    pid_t r;
-    while ((r = ::waitpid(-1, &status, WNOHANG)) > 0) {
-        for (auto& c : children_) {
-            if (c.pid == r) {
-                c.reaped = true;
-                c.exit_status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-            }
-        }
+    for (auto& c : children_) {
+        if (c.reaped || c.pid <= 0) continue;
+        const pid_t r = ::waitpid(c.pid, &status, WNOHANG);
+        if (r != c.pid) continue;
+        c.reaped = true;
+        c.exit_status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        // Queue for handleCrash(): once reaped, the handle is no longer
+        // distinguishable by poll()'s !reaped scan, so crash handling must not
+        // depend on reap order.
+        deaths_.push_back(c);
     }
 }
 
@@ -267,6 +276,13 @@ std::size_t SessionSupervisor::childCount() const {
     std::size_t n = 0;
     for (const auto& c : children_) if (!c.reaped) ++n;
     return n;
+}
+
+int SessionSupervisor::pidFor(ChildHandle::Role r) const {
+    for (const auto& c : children_) {
+        if (!c.reaped && c.role == r) return static_cast<int>(c.pid);
+    }
+    return -1;
 }
 
 // ---- Startup sequence (PLAN.md §4.3) ----------------------------------------
@@ -467,37 +483,9 @@ bool SessionSupervisor::startSequence() {
     // Step 6: start i3 with pinned I3SOCK. NOTE: i3 reads the env var
     // "I3SOCK" (main.c: getenv("I3SOCK")); "I3SOCKET" is silently ignored,
     // which would drop us onto $XDG_RUNTIME_DIR/i3/ipc-socket.<pid> and make
-    // the readiness probe below watch a socket i3 never creates.
-    {
-        ::unlink(i3sock.c_str());
-        std::vector<std::string> argv = {"i3", "-c", cfg_.i3_config};
-        std::vector<std::string> env = {
-            "PATH=/usr/bin:/bin",
-            "DISPLAY=" + display_arg,
-            "XAUTHORITY=" + cookie,
-            "XDG_RUNTIME_DIR=" + rundir,
-            "DBUS_SESSION_BUS_ADDRESS=" + dbus_address_,
-            "I3SOCK=" + i3sock,
-        };
-        pid_t pid = spawn(ChildHandle::I3, argv, env);
-        if (pid < 0) return failAt("i3:spawn");
-        // Step 7/8: verify i3 readiness = I3SOCKET exists (bounded 10s).
-        bool ready = false;
-        for (int t = 0; t < 10000; t += kSleepTickMs) {
-            if (fileExists(i3sock)) { ready = true; break; }
-            for (auto& c : children_) {
-                if (c.role == ChildHandle::I3 && !c.reaped) {
-                    int status = 0;
-                    if (::waitpid(c.pid, &status, WNOHANG) == c.pid) {
-                        c.reaped = true;
-                        return failAt("i3:died-during-startup");
-                    }
-                }
-            }
-            sleepMs(kSleepTickMs);
-        }
-        if (!ready) return failAt("i3:socket-timeout");
-    }
+    // the readiness probe watch a socket i3 never creates. Factored into
+    // startI3() so handleCrash can restart i3 alone.
+    if (!startI3()) return false;
 
     // Step 8/9: x11vnc (optional: skipped when disabled or binary missing).
     if (cfg_.vnc_enabled && binaryExists("x11vnc")) {
@@ -543,12 +531,86 @@ bool SessionSupervisor::startSequence() {
     return true;
 }
 
+// Start i3 against the existing runtime: DISPLAY/XAUTHORITY/XDG_RUNTIME_DIR
+// derive from cfg_, DBUS_SESSION_BUS_ADDRESS from the captured session bus,
+// I3SOCK pinned so the core connects to the socket i3 actually listens on.
+// Shared by startSequence (step 6) and handleCrash (i3-only restart).
+bool SessionSupervisor::startI3() {
+    const std::string rundir = cfg_.runtime_dir;
+    const std::string cookie = rundir + "/Xauthority";
+    const std::string display_arg = ":" + std::to_string(cfg_.display);
+    const std::string i3sock = rundir + "/i3.sock";
+    // Drop a stale socket from the previous i3 generation: i3 (re)creates it.
+    ::unlink(i3sock.c_str());
+
+    std::vector<std::string> argv = {"i3", "-c", cfg_.i3_config};
+    std::vector<std::string> env = {
+        "PATH=/usr/bin:/bin",
+        "DISPLAY=" + display_arg,
+        "XAUTHORITY=" + cookie,
+        "XDG_RUNTIME_DIR=" + rundir,
+        "DBUS_SESSION_BUS_ADDRESS=" + dbus_address_,
+        "I3SOCK=" + i3sock,
+    };
+    pid_t pid = spawn(ChildHandle::I3, argv, env);
+    if (pid < 0) return failAt("i3:spawn");
+    // Verify i3 readiness = I3SOCK exists (bounded 10s); i3 death during
+    // startup is a hard failure for this start attempt.
+    bool ready = false;
+    for (int t = 0; t < 10000; t += kSleepTickMs) {
+        if (fileExists(i3sock)) { ready = true; break; }
+        for (auto& c : children_) {
+            if (c.role == ChildHandle::I3 && !c.reaped) {
+                int status = 0;
+                if (::waitpid(c.pid, &status, WNOHANG) == c.pid) {
+                    c.reaped = true;
+                    return failAt("i3:died-during-startup");
+                }
+            }
+        }
+        sleepMs(kSleepTickMs);
+    }
+    if (!ready) return failAt("i3:socket-timeout");
+    return true;
+}
+
 // ---- Crash detection / bounded restart --------------------------------------
 
 void SessionSupervisor::handleCrash(ChildHandle& dead) {
-    // Only Xvfb/i3/Dbus deaths are fatal to the stack; VNC loss is tolerated.
+    // VNC loss is tolerated: the human-viewer convenience is not the desktop
+    // (a missing x11vnc never blocks startup either).
     if (dead.role == ChildHandle::Vnc) return;
 
+    if (dead.role == ChildHandle::I3) {
+        // i3-only restart: Xvfb, D-Bus and the VNC bridge are healthy.
+        // Respawning the whole stack would collide with the live Xvfb on the
+        // same display number, so restart i3 alone against the existing
+        // runtime (cookie, D-Bus address, I3SOCK).
+        if (restarts_ >= cfg_.max_restarts) {
+            std::fprintf(stderr,
+                         "desktopd: restart budget exhausted (%d); health=FAILED\n",
+                         cfg_.max_restarts);
+            health_ = HealthState::Failed;
+            stopAll();  // FAILED holds no display and no sockets
+            return;
+        }
+        ++restarts_;
+        health_ = HealthState::Starting;
+        const int backoff_ms = 1000 * restarts_;
+        std::fprintf(stderr, "desktopd: i3 died; restarting i3 (%d/%d) after %dms\n",
+                     restarts_, cfg_.max_restarts, backoff_ms);
+        sleepMs(backoff_ms);
+        if (!startI3()) {
+            stopAll();
+            health_ = HealthState::Failed;
+        } else {
+            health_ = HealthState::Ready;
+        }
+        return;
+    }
+
+    // Xvfb or session D-Bus death: everything above the dead layer goes with
+    // it (terminate() skips already-reaped children), then a full restart.
     // Stop dependents (VNC, i3, dbus) — Xvfb itself is already dead.
     for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
         if (it->pid == dead.pid || it->role == ChildHandle::Vnc ||
@@ -570,8 +632,7 @@ void SessionSupervisor::handleCrash(ChildHandle& dead) {
     // Backoff: 1s after first crash, 2s after second (bounded, never unbounded).
     int backoff_ms = 1000 * restarts_;
     std::fprintf(stderr, "desktopd: %s died; restarting stack (%d/%d) after %dms\n",
-                 dead.role == ChildHandle::Xvfb ? "Xvfb" :
-                 dead.role == ChildHandle::I3 ? "i3" : "dbus-daemon",
+                 dead.role == ChildHandle::Xvfb ? "Xvfb" : "dbus-daemon",
                  restarts_, cfg_.max_restarts, backoff_ms);
     sleepMs(backoff_ms);
     if (!startSequence()) {
@@ -585,17 +646,19 @@ void SessionSupervisor::handleCrash(ChildHandle& dead) {
 void SessionSupervisor::poll() {
     if (!started_ || stopped_) return;
     reapDead();
-    // Find a just-died required child.
-    for (auto& c : children_) {
-        if (!c.reaped && c.pid > 0) {
-            int status = 0;
-            if (::waitpid(c.pid, &status, WNOHANG) == c.pid) {
-                c.reaped = true;
-                c.exit_status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-                handleCrash(c);
-                return;  // one crash per poll tick
-            }
-        }
+    // Drain the deaths queue: one queued death per tick (handleCrash may
+    // restart the stack, which replaces children_, so process at most one
+    // event before returning). Entries whose pid is no longer tracked are
+    // stale — a restart already replaced the stack underneath them.
+    while (!deaths_.empty()) {
+        ChildHandle dead = deaths_.front();
+        deaths_.pop_front();
+        bool tracked = false;
+        for (const auto& c : children_)
+            if (c.pid == dead.pid) tracked = true;
+        if (!tracked) continue;
+        handleCrash(dead);
+        return;  // one crash per poll tick
     }
 }
 

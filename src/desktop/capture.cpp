@@ -7,6 +7,7 @@
 //   before the rows reach encodePng.
 
 #include "desktop/capture.hpp"
+#include "desktop/x_alive.hpp"
 
 #include <png.h>
 
@@ -312,7 +313,7 @@ DesktopResult<void> X11Capture::open(const std::string& display_str,
 
 void X11Capture::close() {
     if (display_ != nullptr) {
-        XCloseDisplay(display_->xdisplay);
+        xCloseDisplayMaybeDead(display_->xdisplay);
         delete display_;
         display_ = nullptr;
     }
@@ -324,6 +325,10 @@ DesktopResult<CapturedFrame> X11Capture::capture(CaptureId id) {
     if (display_ == nullptr) {
         return DesktopResult<CapturedFrame>::makeError(
             ErrorCode::NotReady, "capture requested while X11Capture is closed");
+    }
+    if (!xConnAlive(display_->xdisplay)) {
+        return DesktopResult<CapturedFrame>::makeError(
+            ErrorCode::Unavailable, "X connection lost: display died");
     }
     ::Display* xdisplay = display_->xdisplay;
     const int screen = display_->screen;
@@ -437,7 +442,13 @@ DesktopResult<CapturedFrame> X11Capture::capture(CaptureId id) {
     CapturedFrame frame;
     std::string err;
     if (!encodePng(argb.data(), width, height, settings_.max_bytes, frame.png, err)) {
-        return DesktopResult<CapturedFrame>::makeError(ErrorCode::Unavailable, err);
+        // §9: max_bytes is the response-size limit — exceeding it is a
+        // protocol failure (the response can't be carried), not availability.
+        // Other encode failures (bad dims, libpng/zlib init) stay Unavailable.
+        const ErrorCode code = (err.rfind("resource exhausted", 0) == 0)
+                                   ? ErrorCode::ProtocolError
+                                   : ErrorCode::Unavailable;
+        return DesktopResult<CapturedFrame>::makeError(code, err);
     }
     frame.id = id;
     frame.width = width;

@@ -51,6 +51,7 @@ DESKTOP_HDR := include/desktop/types.hpp \
                include/desktop/tool_schema.hpp \
                include/desktop/tool_handler.hpp \
                include/desktop/accessibility.hpp \
+               include/desktop/x_alive.hpp \
                include/desktop/core.hpp
 
 TEST_SRC := $(wildcard tests/*_test.cpp)
@@ -67,6 +68,14 @@ $(BUILD)/desktopd: $(DESKTOP_SRC) $(DESKTOP_HDR) src/desktopd/desktopd_main.cpp 
 # Each test links the same subsystem sources minus the daemon main.
 $(BUILD)/dd_%_tests: tests/%_test.cpp $(DESKTOP_SRC) $(DESKTOP_HDR) tests/test_common.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) $< $(DESKTOP_SRC) $(LDLIBS) -o $@
+
+# Integration fixture (PLAN.md §16): standalone counter X11 app driven by
+# dd_integration_tests; not part of any shipped binary. The test locates it
+# next to its own executable (or via $DD_FIXTURE).
+$(BUILD)/fixture_xapp: tests/fixture_xapp.cpp | $(BUILD)
+	$(CXX) $(CXXFLAGS) -o $@ $< $(LDLIBS)
+
+$(BUILD)/dd_integration_tests: $(BUILD)/fixture_xapp
 
 # Build provenance for deployment/.build-manifest (PLAN.md §15): the container
 # build stage runs this and the result is extracted by scripts/build-image.sh.

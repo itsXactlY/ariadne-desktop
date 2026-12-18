@@ -243,11 +243,16 @@ bool ActionVerifier::focusChanged(const DesktopState& before,
         detail = "target window was not present before focus";
         return false;
     }
-    if (bw->focused) return false;  // already focused: no change to verify
+    // Postcondition contract (§10): after the request the target must hold
+    // focus in the fresh tree. i3 auto-focuses newly launched windows, so
+    // "already focused" is a legitimate verified outcome, not a failure.
+    const bool was_focused = bw->focused;
     for (const WindowInfo& w : after.windows()) {
         if (w.id == id) {
             if (w.focused) {
-                detail = "focus changed: " + describe(w);
+                detail = std::string(was_focused ? "already focused: "
+                                                 : "focus changed: ") +
+                         describe(w);
                 return true;
             }
             detail = "window present but not focused after focus request: " +

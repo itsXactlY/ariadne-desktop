@@ -1,9 +1,14 @@
 #pragma once
 // Thread-backed fake i3 IPC server for tests (extracted from i3_ipc_test.cpp).
 //
-// Speaks the same i3-ipc wire protocol, scripted with canned
-// get_tree/get_workspaces/ping replies and injectable events. Pure
-// std::thread + POSIX sockets, no X11.
+// Speaks the REAL i3 IPC protocol (verified against i3 4.25.1):
+//   0 COMMAND         -> [{"success":true}] (or scripted failure)
+//   1 GET_WORKSPACES  -> canned workspaces array
+//   2 SUBSCRIBE       -> {"success":true}, then events injectable
+//   4 GET_TREE        -> canned tree object
+//   7 GET_VERSION     -> canned version object (stallable for timeouts)
+// No UNSUBSCRIBE / PING-PONG exists in i3; a subscription ends at disconnect.
+// Pure std::thread + POSIX sockets, no X11.
 
 #include <atomic>
 #include <chrono>
@@ -25,7 +30,7 @@
 
 namespace ddf {
 
-inline constexpr std::size_t kHeader = 12;
+inline constexpr std::size_t kHeader = 14;  // magic(6) + length(4) + type(4)
 
 inline bool writeAll(int fd, const std::uint8_t* data, std::size_t n) {
     std::size_t off = 0;
@@ -81,13 +86,13 @@ inline ServerFrame readFrame(int fd) {
     }
     if (head != Io::Complete) return sf;  // Dead
     if (!(header[0] == 'i' && header[1] == '3' && header[2] == '-' &&
-          header[3] == 'i')) {
+          header[3] == 'i' && header[4] == 'p' && header[5] == 'c')) {
         return sf;  // Dead: bad magic
     }
-    const std::uint32_t len = static_cast<std::uint32_t>(header[4]) |
-                              (static_cast<std::uint32_t>(header[5]) << 8) |
-                              (static_cast<std::uint32_t>(header[6]) << 16) |
-                              (static_cast<std::uint32_t>(header[7]) << 24);
+    const std::uint32_t len = static_cast<std::uint32_t>(header[6]) |
+                              (static_cast<std::uint32_t>(header[7]) << 8) |
+                              (static_cast<std::uint32_t>(header[8]) << 16) |
+                              (static_cast<std::uint32_t>(header[9]) << 24);
     if (len > desktop::kMaxI3PayloadBytes) return sf;  // Dead: oversized
     std::vector<std::uint8_t> payload(len);
     if (len > 0) {
@@ -99,16 +104,17 @@ inline ServerFrame readFrame(int fd) {
         if (body != Io::Complete) return sf;  // Dead
     }
     sf.status = ReadStatus::Frame;
-    sf.frame.type = static_cast<std::uint32_t>(header[8]) |
-                    (static_cast<std::uint32_t>(header[9]) << 8) |
-                    (static_cast<std::uint32_t>(header[10]) << 16) |
-                    (static_cast<std::uint32_t>(header[11]) << 24);
+    sf.frame.type = static_cast<std::uint32_t>(header[10]) |
+                    (static_cast<std::uint32_t>(header[11]) << 8) |
+                    (static_cast<std::uint32_t>(header[12]) << 16) |
+                    (static_cast<std::uint32_t>(header[13]) << 24);
     sf.frame.payload.assign(reinterpret_cast<const char*>(payload.data()), len);
     return sf;
 }
 
-// Thread-backed fake i3 IPC server. Speaks the i3-ipc wire protocol; canned
-// replies for get_tree/get_workspaces/ping, events injectable from the test.
+// Thread-backed fake i3 IPC server. Speaks the real i3 protocol; canned
+// replies for GET_WORKSPACES/GET_TREE/GET_VERSION, scripted COMMAND failure,
+// events injectable from the test, connection counting for reconnect tests.
 class FakeI3Server {
 public:
     ~FakeI3Server() { stop(); }
@@ -153,7 +159,12 @@ public:
 
     void setTreeReply(std::string j) { tree_reply_ = std::move(j); }
     void setWorkspacesReply(std::string j) { workspaces_reply_ = std::move(j); }
-    void setStallPings(bool s) { stall_pings_ = s; }
+    void setVersionReply(std::string j) { version_reply_ = std::move(j); }
+    void setStallVersions(bool s) { stall_versions_ = s; }
+    // When non-empty, every COMMAND is answered with this failure text.
+    void failCommand(std::string e) { fail_command_ = std::move(e); }
+    // Number of client connections accepted so far (reconnect assertions).
+    int connectionCount() const { return connection_count_.load(); }
 
     bool injectEvent(std::uint32_t wire_type, const std::string& payload) {
         std::lock_guard<std::mutex> lk(mtx_);
@@ -184,9 +195,15 @@ public:
     }
 
     // Wait until the handler thread has processed (or stopped processing)
-    // a Subscribe/Unsubscribe with the given expected state.
+    // a SUBSCRIBE with the given expected state.
     bool waitSubscribe(bool expect, int timeout_ms = 2000) {
         return waitUntil([&] { return saw_subscribe_.load() == expect; },
+                         timeout_ms);
+    }
+
+    // Wait until at least n client connections have been accepted.
+    bool waitConnections(int n, int timeout_ms = 2000) {
+        return waitUntil([&] { return connection_count_.load() >= n; },
                          timeout_ms);
     }
 
@@ -221,6 +238,7 @@ private:
             if (client_fd_ >= 0 && client_fd_ != cfd) ::close(client_fd_);
             client_fd_ = cfd;
         }
+        connection_count_.fetch_add(1);
         struct timeval tv {};
         tv.tv_usec = 100000;  // 100 ms idle poll slice
         ::setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -251,42 +269,32 @@ private:
         std::uint32_t reply_type = 0;
         std::string reply;
         switch (f.type) {
-            case 0: {  // Command
-                std::string cmd;
-                if (p.isObject() && p.contains("command") &&
-                    p["command"].isString()) {
-                    cmd = p["command"].asString();
-                }
-                if (cmd == "get_tree") {
-                    reply = tree_reply_;
-                } else if (cmd == "get_workspaces") {
-                    reply = workspaces_reply_;
+            case 0:  // COMMAND: i3 answers with a one-element success array.
+                if (!fail_command_.empty()) {
+                    reply = "[{\"success\":false,\"error\":\"" + fail_command_ +
+                            "\"}]";
                 } else {
                     reply = "[{\"success\":true}]";
                 }
                 reply_type = 0;
                 break;
-            }
-            case 1: {  // GetValue
-                std::string name;
-                if (p.isObject() && p.contains("name") &&
-                    p["name"].isString()) {
-                    name = p["name"].asString();
-                }
-                reply = (name == "get_workspaces") ? workspaces_reply_ : "[]";
+            case 1:  // GET_WORKSPACES
+                reply = workspaces_reply_;
                 reply_type = 1;
                 break;
-            }
-            case 2:  // Subscribe: no reply on the wire.
+            case 2:  // SUBSCRIBE: i3 answers {"success":true}, then streams events.
                 saw_subscribe_ = true;
-                return;
-            case 3:  // Unsubscribe: no reply on the wire.
-                saw_subscribe_ = false;
-                return;
-            case 4:  // Ping
-                if (stall_pings_) return;
-                reply = "{\"magic\":1,\"success\":true}";
-                reply_type = 5;  // Pong
+                reply = "{\"success\":true}";
+                reply_type = 2;
+                break;
+            case 4:  // GET_TREE
+                reply = tree_reply_;
+                reply_type = 4;
+                break;
+            case 7:  // GET_VERSION
+                if (stall_versions_) return;
+                reply = version_reply_;
+                reply_type = 7;
                 break;
             default:
                 return;
@@ -315,7 +323,11 @@ private:
     int client_fd_ = -1;
     std::string tree_reply_ = "{\"type\":\"root\",\"nodes\":[]}";
     std::string workspaces_reply_ = "[]";
-    bool stall_pings_ = false;
+    std::string version_reply_ =
+        "{\"human\":\"4.25.1-fake\",\"variant\":\"default\",\"version\":\"4.25.1\"}";
+    bool stall_versions_ = false;
+    std::string fail_command_;
+    std::atomic<int> connection_count_{0};
     std::atomic<bool> saw_subscribe_{false};
 };
 

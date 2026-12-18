@@ -49,8 +49,13 @@ public:
     void reset();
 
 private:
+    // focused_ws_out collects the names of workspace nodes the tree marks
+    // focused (each output carries exactly one; multi-output trees can have
+    // several). Visibility is derived from this — i3 >= 4.16 does not emit a
+    // "visible" field in GET_TREE.
     void walkNode(const Json& node, int base_x, int base_y,
-                  const std::string& workspace_so_far);
+                  const std::string& workspace_so_far,
+                  std::vector<std::string>* focused_ws_out);
 
     std::vector<WindowInfo> windows_;
     std::vector<std::string> workspaces_;

@@ -102,6 +102,11 @@ int main() {
     scfg.screen = envOr("DESKTOPD_SCREEN", "1600x1000x24");
     scfg.vnc_enabled = std::getenv("DESKTOPD_NO_VNC") == nullptr;
 
+    // The supervisor owns the X cookie at <runtime_dir>/Xauthority (session
+    // startup step 2); align the core's spawn env with it so catalog apps
+    // launched via desktop_launch authenticate against the session Xvfb.
+    config.display.xauthority_path = scfg.runtime_dir + "/Xauthority";
+
     desktop::SessionSupervisor supervisor(scfg);
     auto started = supervisor.start();
     if (!started.isOk()) {
@@ -158,7 +163,11 @@ int main() {
     // ── Serve loop: reap children, pump X/i3 events, serve the socket. ──
     while (!g_stop_requested) {
         supervisor.poll();
-        if (core_ready) core.pumpEvents();
+        // FAILED: the stack is down for good — pumpEvents would only poke
+        // dead sockets. Keep serving health=FAILED until signalled.
+        if (core_ready && supervisor.health() != desktop::HealthState::Failed) {
+            core.pumpEvents();
+        }
         server.tick(50);
         if (supervisor.health() == desktop::HealthState::Failed) {
             // Permanent failure: keep serving health=FAILED until signalled,

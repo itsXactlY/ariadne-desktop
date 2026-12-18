@@ -1,7 +1,9 @@
 // DesktopClient — the C++ UDS client (PLAN.md §9.1, §13.2).
 //
-// One connection at a time; not thread-safe. Each call() is exactly one
-// request frame out and one response frame in, bounded by the call deadline.
+// Not thread-safe. Each call() owns its connection: the daemon serves exactly
+// one request per connection and closes it (one-shot, server.cpp), so every
+// call() connects, sends one frame, reads one response, and closes — bounded
+// by the call deadline.
 // Framing is the shared WireFrame format (protocol.hpp); the response
 // envelope is parsed here because protocol.hpp ships only the request-side
 // parser.
@@ -235,11 +237,21 @@ DesktopResult<void> DesktopClient::open(const std::string& socket_path,
     }
 
     fd_ = fd;
+    // Remember the registered path: under the daemon's one-shot contract
+    // every call() re-establishes its own connection.
+    socket_path_ = socket_path;
     return DesktopResult<void>::makeOk();
 }
 
-DesktopResult<Json> DesktopClient::call(const Json& params, int timeout_ms) {
-    if (fd_ < 0) {
+DesktopResult<Json> DesktopClient::callWithBinary(const Json& params,
+                                                  int timeout_ms,
+                                                  std::vector<std::uint8_t>* binary_out) {
+    // The daemon serves exactly one request per connection and then closes it
+    // (server.cpp handleClientReadable: one-shot). Every call() therefore owns
+    // its connection: open() registers and validates the socket path, and
+    // call() (re)connects, sends one frame, reads one response, and closes —
+    // whatever the outcome.
+    if (socket_path_.empty()) {
         return DesktopResult<Json>::makeError(ErrorCode::Disconnected,
                                               "not connected");
     }
@@ -248,6 +260,31 @@ DesktopResult<Json> DesktopClient::call(const Json& params, int timeout_ms) {
         return DesktopResult<Json>::makeError(
             ErrorCode::InvalidRequest,
             "call body must be an object with a string \"method\"");
+    }
+
+    // One-shot connection guard: whatever fd this call ends up holding is
+    // closed on every exit path (success, error, or timeout).
+    struct CloseOnExit {
+        DesktopClient* self;
+        ~CloseOnExit() { self->close(); }
+    } guard{this};
+
+    // timeout_ms bounds the whole roundtrip: connect, send one frame, read one
+    // response frame (client.hpp contract).
+    const long long deadline = nowMs() + timeout_ms;
+
+    if (fd_ < 0) {
+        const long long remaining = deadline - nowMs();
+        if (remaining <= 0) {
+            return DesktopResult<Json>::makeError(
+                ErrorCode::Timeout, "call deadline expired before connect");
+        }
+        DesktopResult<void> o =
+            open(socket_path_, static_cast<int>(remaining));
+        if (!o.isOk()) {
+            return DesktopResult<Json>::makeError(
+                o.code(), "connect failed: " + o.message());
+        }
     }
 
     // Envelope: {protocol_version, request_id, method, params}.
@@ -271,9 +308,7 @@ DesktopResult<Json> DesktopClient::call(const Json& params, int timeout_ms) {
     WireFrame out;
     out.metadata = Json::object(std::move(req)).serialize();
     const std::vector<std::uint8_t> bytes = encodeFrame(out);
-    const long long deadline = nowMs() + timeout_ms;
     if (!writeAll(fd_, bytes.data(), bytes.size(), deadline)) {
-        close();
         return DesktopResult<Json>::makeError(
             ErrorCode::Disconnected,
             "send failed (deadline expired or connection lost)");
@@ -288,17 +323,22 @@ DesktopResult<Json> DesktopClient::call(const Json& params, int timeout_ms) {
         std::string err;
         const FrameStatus st = reader.nextFrame(frame, err);
         if (st == FrameStatus::Ok) {
-            return parseResponseEnvelope(frame.metadata, request_id);
+            auto r = parseResponseEnvelope(frame.metadata, request_id);
+            // §5.3: binary rides the frame's second stream, never the JSON
+            // envelope. When the caller asked for it, hand the bytes over
+            // (moved) and return a pure-metadata envelope.
+            if (r.isOk() && !frame.binary.empty()) {
+                if (binary_out != nullptr) *binary_out = std::move(frame.binary);
+            }
+            return r;
         }
         if (st == FrameStatus::Error) {
             // Sticky framing violation (e.g. oversized length field).
-            close();
             return DesktopResult<Json>::makeError(ErrorCode::ProtocolError,
-                                                  err);
+                                                  "server closed connection");
         }
         long long remaining = deadline - nowMs();
         if (remaining <= 0) {
-            close();
             return DesktopResult<Json>::makeError(ErrorCode::Timeout,
                                                   "response timeout");
         }
@@ -307,13 +347,11 @@ DesktopResult<Json> DesktopClient::call(const Json& params, int timeout_ms) {
         pfd.events = POLLIN;
         const int pr = ::poll(&pfd, 1, static_cast<int>(remaining));
         if (pr == 0) {
-            close();
             return DesktopResult<Json>::makeError(ErrorCode::Timeout,
                                                   "response timeout");
         }
         if (pr < 0) {
             if (errno == EINTR) continue;
-            close();
             return DesktopResult<Json>::makeError(
                 ErrorCode::Disconnected,
                 std::string("poll: ") + std::strerror(errno));
@@ -321,23 +359,29 @@ DesktopResult<Json> DesktopClient::call(const Json& params, int timeout_ms) {
         const ssize_t n = ::recv(fd_, chunk.data(), chunk.size(), 0);
         if (n > 0) {
             if (!reader.feed(chunk.data(), static_cast<std::size_t>(n))) {
-                close();
                 return DesktopResult<Json>::makeError(
                     ErrorCode::ProtocolError, "frame exceeds size limits");
             }
             continue;
         }
         if (n == 0) {
-            close();
             return DesktopResult<Json>::makeError(
                 ErrorCode::Disconnected, "server closed connection");
         }
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) continue;
-        close();
         return DesktopResult<Json>::makeError(
             ErrorCode::Disconnected,
             std::string("recv: ") + std::strerror(errno));
     }
+}
+
+DesktopResult<Json> DesktopClient::call(const Json& params, int timeout_ms) {
+    return callWithBinary(params, timeout_ms, nullptr);
+}
+
+DesktopResult<Json> DesktopClient::call(const Json& body, int timeout_ms,
+                                        std::vector<std::uint8_t>* binary_out) {
+    return callWithBinary(body, timeout_ms, binary_out);
 }
 
 }  // namespace desktop

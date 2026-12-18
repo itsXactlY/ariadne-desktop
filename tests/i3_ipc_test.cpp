@@ -1,9 +1,9 @@
 // I3IpcClient end-to-end test against an in-test FakeI3Server (PLAN.md §5).
 //
-// The fake server is a thread-backed UDS server speaking the same i3-ipc
-// wire protocol, scripted with canned get_tree/get_workspaces/ping replies
-// and injectable events; it lives in tests/test_i3_fake.hpp for reuse by
-// other tests. Pure std::thread + POSIX sockets, no X11.
+// The fake server is a thread-backed UDS server speaking the REAL i3 IPC
+// protocol (COMMAND/GET_WORKSPACES/SUBSCRIBE/GET_TREE/GET_VERSION), with
+// scripted replies and injectable events; it lives in tests/test_i3_fake.hpp
+// for reuse by other tests. Pure std::thread + POSIX sockets, no X11.
 
 #include <cstdint>
 #include <cstring>
@@ -28,21 +28,23 @@ namespace {
 
 void testEncodeFrame() {
     const std::vector<std::uint8_t> f = encodeI3Frame(7, "hi");
-    CHECK_EQ(f.size(), 14u);
+    CHECK_EQ(f.size(), 16u);
     CHECK(f[0] == 'i');
     CHECK(f[1] == '3');
     CHECK(f[2] == '-');
     CHECK(f[3] == 'i');
-    CHECK_EQ(f[4], 2);  // length LE: 2,0,0,0
-    CHECK_EQ(f[5], 0);
-    CHECK_EQ(f[6], 0);
+    CHECK(f[4] == 'p');
+    CHECK(f[5] == 'c');
+    CHECK_EQ(f[6], 2);   // length LE: 2,0,0,0
     CHECK_EQ(f[7], 0);
-    CHECK_EQ(f[8], 7);  // type LE: 7,0,0,0
+    CHECK_EQ(f[8], 0);
     CHECK_EQ(f[9], 0);
-    CHECK_EQ(f[10], 0);
+    CHECK_EQ(f[10], 7);  // type LE: 7,0,0,0
     CHECK_EQ(f[11], 0);
-    CHECK(f[12] == 'h');
-    CHECK(f[13] == 'i');
+    CHECK_EQ(f[12], 0);
+    CHECK_EQ(f[13], 0);
+    CHECK(f[14] == 'h');
+    CHECK(f[15] == 'i');
 }
 
 void testFrameReader() {
@@ -146,27 +148,39 @@ void testEndToEnd(const std::string& scratch) {
     CHECK(client.connected());
     CHECK(!client.subscribed());
 
-    // Synchronous command round trip (pre-subscribe phase).
-    auto tree = client.command("get_tree", Json::object(Json::Object{}), 1000);
+    // GET_TREE (type 4) round trip (pre-subscribe phase).
+    auto tree = client.getTree(1000);
     CHECK(tree.isOk());
     CHECK(tree.value().isObject());
     CHECK(tree.value().contains("nodes"));
     CHECK(tree.value()["type"].isString());
     CHECK(tree.value()["type"].asString() == "root");
 
-    // getValue round trip.
-    auto ws = client.getValue("get_workspaces", Json::object(Json::Object{}),
-                              1000);
+    // GET_WORKSPACES (type 1) round trip.
+    auto ws = client.getWorkspaces(1000);
     CHECK(ws.isOk());
     CHECK(ws.value().isArray());
     CHECK_EQ(ws.value().asArray().size(), 2u);
 
-    // Ping -> pong.
-    auto pong = client.ping(1000);
-    CHECK(pong.isOk());
-    CHECK(pong.value().contains("success"));
+    // GET_VERSION (type 7) round trip — the liveness probe real i3 answers.
+    auto ver = client.version(1000);
+    CHECK(ver.isOk());
+    CHECK(ver.value().contains("version"));
 
-    // Subscribe (no wire reply; server records it).
+    // COMMAND (type 0): payload is the RAW command string (i3 4.25.1 feeds
+    // payload bytes verbatim into parse_command()); the success array is
+    // accepted as OK.
+    auto ok = client.command("[id=\"0x600001\"] focus", 1000);
+    CHECK(ok.isOk());
+
+    // COMMAND failure: i3 answers [{"success":false,"error":"..."}] — must
+    // surface as CommandFailed, not be silently ignored.
+    server.failCommand("focus: no such window");
+    auto bad = client.command("[id=\"0xdeadbeef\"] focus", 1000);
+    CHECK(!bad.isOk());
+    CHECK(bad.code() == ErrorCode::CommandFailed);
+
+    // Subscribe: i3 replies {"success":true}; the client consumes it.
     auto sub = client.subscribe({I3EventType::Workspace, I3EventType::Window},
                                 1000);
     CHECK(sub.isOk());
@@ -200,12 +214,14 @@ void testEndToEnd(const std::string& scratch) {
     CHECK(client.pump(events, 0));
     CHECK_EQ(events.size(), 0u);
 
-    // Unsubscribe flips the flag.
-    CHECK(client.unsubscribe({I3EventType::Window}, 1000).isOk());
+    // i3 has no UNSUBSCRIBE: the only way to end the stream is to close the
+    // socket. disconnect() clears the flag.
+    client.disconnect();
     CHECK(!client.subscribed());
-    CHECK(server.waitSubscribe(false));
 
-    // Connection loss detection.
+    // Connection loss detection: reconnect, subscribe, then lose it.
+    CHECK(client.connect(sock, 1000).isOk());
+    CHECK(client.subscribe({I3EventType::Window}, 1000).isOk());
     server.closeClient();
     events.clear();
     CHECK(!client.pump(events, 500));
@@ -219,8 +235,7 @@ void testEndToEnd(const std::string& scratch) {
     CHECK(client.connected());
     CHECK(!client.subscribed());
     CHECK(client.subscribe({I3EventType::Window}, 1000).isOk());
-    CHECK(server.waitClientConnected());
-    CHECK(server.waitSubscribe(true));
+    CHECK(server.waitConnections(3));
     CHECK(server.injectEvent(3, "{\"change\":1,\"container\":{\"id\":99}}"));
     events.clear();
     CHECK(client.pump(events, 500));
@@ -232,9 +247,9 @@ void testEndToEnd(const std::string& scratch) {
     server.stop();
 }
 
-void testPingTimeout(const std::string& scratch) {
+void testVersionTimeout(const std::string& scratch) {
     // A bare listener that never replies: connect succeeds via the backlog,
-    // ping must return Timeout.
+    // a GET_VERSION request must return Timeout.
     const std::string path = scratch + "/silent.sock";
     ::unlink(path.c_str());
     const int lfd = ::socket(AF_UNIX, SOCK_STREAM, 0);
@@ -248,7 +263,7 @@ void testPingTimeout(const std::string& scratch) {
 
     I3IpcClient client;
     CHECK(client.connect(path, 500).isOk());
-    auto r = client.ping(150);
+    auto r = client.version(150);
     CHECK(!r.isOk());
     CHECK(r.code() == ErrorCode::Timeout);
     client.disconnect();
@@ -274,7 +289,7 @@ int main() {
     testFrameReader();
     testParseEvent();
     testEndToEnd(scratch);
-    testPingTimeout(scratch);
+    testVersionTimeout(scratch);
     testConnectFailure(scratch);
 
     return ddtest::finish("i3_ipc");

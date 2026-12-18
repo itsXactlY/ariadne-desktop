@@ -68,9 +68,15 @@ const char* kindName(ActionKind k) {
     return "?";
 }
 
-// Spawn a catalog entry: fixed argv, stdio to /dev/null, inherited env.
+// Spawn a catalog entry: fixed argv, stdio to /dev/null, explicit envp.
 // No shell anywhere (§17: the catalog is the only source of argv).
-DesktopResult<int> spawnApp(const AppEntry& e) {
+// DISPLAY/XAUTHORITY are injected from the core's config, NOT inherited:
+// the daemon's own environment carries no X session (the supervisor owns
+// the display, session.cpp), so a raw `environ` would launch apps with no
+// display at all.
+
+DesktopResult<int> spawnApp(const AppEntry& e, const std::string& x_display,
+                            const std::string& xauthority) {
     std::vector<std::string> store;
     store.reserve(e.args.size() + 1);
     store.push_back(e.executable);
@@ -92,11 +98,24 @@ DesktopResult<int> spawnApp(const AppEntry& e) {
         posix_spawn_file_actions_adddup2(&fa, devnull, 0);
         posix_spawn_file_actions_adddup2(&fa, devnull, 1);
         posix_spawn_file_actions_adddup2(&fa, devnull, 2);
-        ::close(devnull);
     }
     pid_t pid = 0;
-    rc = posix_spawn(&pid, e.executable.c_str(), &fa, nullptr, argv.data(), environ);
+    std::vector<std::string> env_store;
+    for (char** it = environ; *it != nullptr; ++it) env_store.push_back(*it);
+    env_store.push_back("DISPLAY=" + x_display);
+    if (!xauthority.empty() && ::access(xauthority.c_str(), R_OK) == 0) {
+        env_store.push_back("XAUTHORITY=" + xauthority);
+    }
+    std::vector<char*> envp;
+    envp.reserve(env_store.size() + 1);
+    for (auto& s : env_store) envp.push_back(const_cast<char*>(s.c_str()));
+    envp.push_back(nullptr);
+    rc = posix_spawn(&pid, e.executable.c_str(), &fa, nullptr, argv.data(), envp.data());
     posix_spawn_file_actions_destroy(&fa);
+    // The dup2 actions are consumed by posix_spawn; only now may the parent's
+    // copy of the fd go. Closing it earlier made every recorded dup2 fail
+    // with EBADF inside posix_spawn.
+    if (devnull >= 0) ::close(devnull);
     if (rc != 0) {
         return DesktopResult<int>::makeError(ErrorCode::Unavailable,
                                              std::string("spawn ") + e.executable +
@@ -128,8 +147,10 @@ DesktopResult<void> DesktopCore::open(const std::string& i3_socket) {
     auto c = i3_.connect(i3_socket, 3000);
     if (!c.isOk()) return c;
 
-    auto ping = i3_.ping(2000);
-    if (!ping.isOk()) { i3_.disconnect(); return ping.errorAs<void>(); }
+    // GET_VERSION (type 7): liveness probe + version handshake. i3 has no
+    // ping; a version reply proves the socket speaks real i3 IPC.
+    auto ver = i3_.version(2000);
+    if (!ver.isOk()) { i3_.disconnect(); return ver.errorAs<void>(); }
 
     // Sync-only mode: i3-ipc.hpp forbids mixing command() and the event
     // stream on one socket (events interleave with replies). The core never
@@ -214,12 +235,12 @@ DesktopResult<void> DesktopCore::refreshState() {
         }
         sleepMs(100);
     }
-    auto tree = i3_.command("get_tree", Json::object(Json::Object{}), 3000);
+    auto tree = i3_.getTree(3000);
     if (!tree.isOk()) {
         return DesktopResult<void>::makeError(tree.code(), tree.message());
     }
     std::vector<std::string> names;
-    auto ws = i3_.command("get_workspaces", Json::object(Json::Object{}), 3000);
+    auto ws = i3_.getWorkspaces(3000);
     if (ws.isOk() && ws.value().isArray()) {
         for (const Json& w : ws.value().asArray()) {
             if (w.isObject() && w.contains("name") && w["name"].isString()) {
@@ -488,6 +509,16 @@ DesktopResult<Json> DesktopCore::dispatch(const DesktopAction& action) {
         if (a.title_hint.empty()) a.title_hint = w->title;
     }
 
+    // Strict grounding gate for coordinate actions (§10): stale capture_id or
+    // revision is the dedicated protocol-level StaleSession error, checked
+    // before policy so it wins over a generic Rejected verdict. Policy rule 3
+    // remains as defense-in-depth for direct evaluate() callers.
+    {
+        std::string gerr;
+        auto g = verifier_.checkGrounding(a, state_, last_capture_id_, gerr);
+        if (!g.isOk()) return g.errorAs<Json>();
+    }
+
     // Policy gate (§10).
     bool grounding_current = true;
     if (a.kind == ActionKind::Click || a.kind == ActionKind::Scroll) {
@@ -518,13 +549,6 @@ DesktopResult<Json> DesktopCore::dispatch(const DesktopAction& action) {
         res.revision_after = state_.revision();
         logAction(a, res);
         return DesktopResult<Json>::makeError(ErrorCode::Rejected, why);
-    }
-
-    // Strict grounding gate for coordinate actions (§10).
-    {
-        std::string gerr;
-        auto g = verifier_.checkGrounding(a, state_, last_capture_id_, gerr);
-        if (!g.isOk()) return g.errorAs<Json>();
     }
 
     const DesktopState before = state_;
@@ -561,6 +585,27 @@ DesktopResult<Json> DesktopCore::dispatch(const DesktopAction& action) {
         }
     }
 
+    // Focus/Close settle: i3 replies to `focus`/`kill` before the transition
+    // lands in the tree, so a single immediate refresh is a race (observed
+    // flake: close verified or FAILED run-to-run). Bounded wait until the
+    // postcondition holds; on deadline the verifier judges the final tree.
+    if (a.kind == ActionKind::Focus || a.kind == ActionKind::Close) {
+        const std::int64_t deadline = nowMs() + 2500;
+        for (;;) {
+            bool settled = false;
+            const WindowInfo* w = state_.find(a.window_id);
+            if (a.kind == ActionKind::Focus) {
+                settled = (w != nullptr && w->focused);
+            } else {
+                settled = (w == nullptr);
+            }
+            if (settled || nowMs() >= deadline) break;
+            pumpEvents();
+            if (!refreshState().isOk()) break;
+            sleepMs(50);
+        }
+    }
+
     const ActionResult res = verifyAction(a, before);
     logAction(a, res);
 
@@ -579,6 +624,17 @@ DesktopResult<Json> DesktopCore::dispatch(const DesktopAction& action) {
         std::string("state=") + actionStateToString(res.state) + ": " + res.detail);
 }
 
+// i3 criteria selecting a window by X window ID (hex form, as xwininfo
+// prints it). Verified against i3 4.25.1: [id="0x..."] focus / kill succeed;
+// bare "focus" without criteria fails. The id token in the criteria parser
+// (src/commands_parser.c token list: 'class','instance',...,'id',...) matches
+// the _NET_WM window, i.e. the tree's "window" field = our WindowId.
+static std::string windowCriteria(WindowId id) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "[id=\"0x%x\"]", static_cast<unsigned>(id));
+    return std::string(buf);
+}
+
 DesktopResult<void> DesktopCore::executeAction(const DesktopAction& a) {
     switch (a.kind) {
         case ActionKind::Launch: {
@@ -587,25 +643,22 @@ DesktopResult<void> DesktopCore::executeAction(const DesktopAction& a) {
                 return DesktopResult<void>::makeError(
                     ErrorCode::NotFound, "app not launchable: " + a.app_id);
             }
-            auto sp = spawnApp(*e);
+            auto sp = spawnApp(*e, config_.display.x_display,
+                               config_.display.xauthority_path);
             if (!sp.isOk()) {
                 return DesktopResult<void>::makeError(sp.code(), sp.message());
             }
             return DesktopResult<void>::makeOk();
         }
         case ActionKind::Focus: {
-            Json::Object p;
-            p["id"] = Json::string(std::to_string(static_cast<long long>(a.window_id)));
-            auto r = i3_.command("focus", Json::object(std::move(p)), 3000);
+            auto r = i3_.command(windowCriteria(a.window_id) + " focus", 3000);
             if (!r.isOk()) {
                 return DesktopResult<void>::makeError(r.code(), r.message());
             }
             return DesktopResult<void>::makeOk();
         }
         case ActionKind::Close: {
-            Json::Object p;
-            p["id"] = Json::string(std::to_string(static_cast<long long>(a.window_id)));
-            auto r = i3_.command("close", Json::object(std::move(p)), 3000);
+            auto r = i3_.command(windowCriteria(a.window_id) + " kill", 3000);
             if (!r.isOk()) {
                 return DesktopResult<void>::makeError(r.code(), r.message());
             }
@@ -663,7 +716,13 @@ ActionResult DesktopCore::verifyAction(const DesktopAction& action,
         verifier_.verify(action, before, state_, capture_valid);
     r.state = ev.state;
     r.detail = ev.detail;
-    r.ok = (ev.state == ActionState::Verified || ev.state == ActionState::Executed);
+    // Dispatched counts as ok: the event was injected and nothing
+    // contradicts it. §10 verified-or-unknown governs postcondition claims,
+    // not dispatch success; the response still carries state=DISPATCHED so
+    // callers can tell injection from verification.
+    r.ok = (ev.state == ActionState::Verified ||
+            ev.state == ActionState::Executed ||
+            ev.state == ActionState::Dispatched);
     r.revision_after = state_.revision();
     if (!r.ok && r.error == ErrorCode::Unavailable) {
         r.error = ErrorCode::VerificationFailed;

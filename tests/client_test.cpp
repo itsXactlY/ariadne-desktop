@@ -254,8 +254,9 @@ void testHappyRoundtrip(const std::string& scratch) {
         CHECK(r.value()["echo"].asString() == "observe");
     }
 
-    // The connection is reusable: a second call on the same socket, with a
-    // freshly generated request_id, roundtrips independently.
+    // A second call roundtrips independently with a freshly generated
+    // request_id. (The daemon serves one request per connection and closes
+    // it, so this call transparently gets its own fresh connection.)
     auto r2 = client.call(Json::object(makeBody("screenshot.capture")), 1000);
     CHECK(r2.isOk());
     CHECK(r2.value().contains("echo"));

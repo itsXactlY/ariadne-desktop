@@ -71,6 +71,9 @@ public:
     bool contains(const std::string& key) const {
         return type_ == Type::Object && o_->count(key) != 0;
     }
+    void erase(const std::string& key) {
+        if (type_ == Type::Object && o_) o_->erase(key);
+    }
 
     // Parse strict JSON. On failure returns false and sets err.
     static bool parse(const std::string& text, Json& out, std::string& err);

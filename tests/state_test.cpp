@@ -18,11 +18,15 @@ namespace {
 //    │    ├── con "split" (rect 100,50 800x600)
 //    │    │    └── window 12345 "Firefox Docs" (rect 5,5 640x480, focused)
 //    │    │        -> absolute (105,55 640x480)
-//    │    └── floating_nodes: window 222 "Terminal" (rect 10,20 300x200)
-//    │        -> absolute (110,70 300x200)
-//    └── con "2: web" (rect 0,0 1280x1024)
-//         ├── window 333 "Web" (visible=false)
+//    │    └── floating_nodes: window 222 "Terminal" (rect 10,20 300x200,
+//    │        floating=true) -> absolute (110,70 300x200)
+//    └── workspace "2: web" (rect 0,0 1280x1024)
+//         ├── window 333 "Web" (not on the focused workspace)
 //         └── window 444 "Firefox Backup" (for ambiguity tests)
+//
+// Fixture mirrors the real i3 >= 4.16 tree schema: there is NO "visible"
+// field anywhere; visibility is derived from the workspace node marked
+// focused (ws1 carries focused=true).
 Json makeTree() {
     Json win12345 = Json::object(Json::Object{});
     win12345["type"] = Json::string("x");
@@ -39,7 +43,6 @@ Json makeTree() {
     r1["height"] = Json::integer(480);
     win12345["rect"] = r1;
     win12345["focused"] = Json::boolean(true);
-    win12345["visible"] = Json::boolean(true);
 
     Json win222 = Json::object(Json::Object{});
     win222["type"] = Json::string("x");
@@ -55,7 +58,7 @@ Json makeTree() {
     r2["height"] = Json::integer(200);
     win222["rect"] = r2;
     win222["focused"] = Json::boolean(false);
-    win222["visible"] = Json::boolean(true);
+    win222["floating"] = Json::boolean(true);
 
     Json split = Json::object(Json::Object{});
     split["type"] = Json::string("con");
@@ -73,8 +76,9 @@ Json makeTree() {
     split["floating_nodes"] = Json::array(floating);
 
     Json ws1 = Json::object(Json::Object{});
-    ws1["type"] = Json::string("con");
+    ws1["type"] = Json::string("workspace");
     ws1["name"] = Json::string("1: main");
+    ws1["focused"] = Json::boolean(true);
     Json rw1 = Json::object(Json::Object{});
     rw1["x"] = Json::integer(0);
     rw1["y"] = Json::integer(0);
@@ -86,7 +90,7 @@ Json makeTree() {
     ws1["nodes"] = Json::array(ws1_nodes);
 
     auto makeWindow = [](std::int64_t id, const char* cls, const char* title,
-                         bool visible) {
+                         const char* /*unused*/) {
         Json w = Json::object(Json::Object{});
         w["type"] = Json::string("x");
         w["window"] = Json::integer(id);
@@ -101,15 +105,14 @@ Json makeTree() {
         r["height"] = Json::integer(100);
         w["rect"] = r;
         w["focused"] = Json::boolean(false);
-        w["visible"] = Json::boolean(visible);
         return w;
     };
 
-    Json win333 = makeWindow(333, "firefox", "Web", false);
-    Json win444 = makeWindow(444, "firefox", "Firefox Backup", true);
+    Json win333 = makeWindow(333, "firefox", "Web", nullptr);
+    Json win444 = makeWindow(444, "firefox", "Firefox Backup", nullptr);
 
     Json ws2 = Json::object(Json::Object{});
-    ws2["type"] = Json::string("con");
+    ws2["type"] = Json::string("workspace");
     ws2["name"] = Json::string("2: web");
     Json rw2 = Json::object(Json::Object{});
     rw2["x"] = Json::integer(0);
@@ -183,6 +186,7 @@ int main() {
             CHECK_EQ(fl->geometry.y, 70);
             CHECK(fl->title == "Terminal");
             CHECK(!fl->focused);
+            CHECK(fl->floating);
         }
 
         const WindowInfo* hid = st.find(333);
@@ -234,6 +238,10 @@ int main() {
         refocused["nodes"][0]["nodes"][0]["nodes"][0]["focused"] =
             Json::boolean(false);
         refocused["nodes"][1]["nodes"][0]["focused"] = Json::boolean(true);
+        // Workspace focus follows the window focus (real trees mark exactly
+        // one workspace per output focused).
+        refocused["nodes"][0]["focused"] = Json::boolean(false);
+        refocused["nodes"][1]["focused"] = Json::boolean(true);
         CHECK(st.applyTree(refocused, {"1: main"}, err).isOk());
         CHECK_EQ(st.revision(), rev + 3);
         CHECK(st.focusedWorkspace() == "2: web");

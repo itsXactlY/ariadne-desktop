@@ -9,6 +9,7 @@
 // until SelectionNotify arrives or the bounded timeout expires.
 
 #include "desktop/clipboard.hpp"
+#include "desktop/x_alive.hpp"
 
 #include <chrono>
 
@@ -80,15 +81,21 @@ DesktopResult<void> ClipboardService::open(const std::string& display,
 void ClipboardService::close() {
     if (display_ == nullptr) return;
     ::Display* xconn = display_->xconn;
-    if (display_->owns) {
-        // Explicit cleanup: drop ownership so no client sees a stale owner.
-        ::XSetSelectionOwner(xconn, display_->clipboard, None, kNow);
-        ::XSetSelectionOwner(xconn, display_->primary, None, kNow);
+    if (xConnAlive(xconn)) {
+        if (display_->owns) {
+            // Explicit cleanup: drop ownership so no client sees a stale owner.
+            ::XSetSelectionOwner(xconn, display_->clipboard, None, kNow);
+            ::XSetSelectionOwner(xconn, display_->primary, None, kNow);
+        }
+        if (display_->window != 0) {
+            ::XDestroyWindow(xconn, display_->window);
+        }
+        ::XCloseDisplay(xconn);
+    } else {
+        // Server is gone: XCloseDisplay would flush into the dead socket and
+        // trip the I/O-error handler (exit(1)). Drop the fd directly.
+        ::close(::XConnectionNumber(xconn));
     }
-    if (display_->window != 0) {
-        ::XDestroyWindow(xconn, display_->window);
-    }
-    ::XCloseDisplay(xconn);
     delete display_;
     display_ = nullptr;
 }
@@ -140,6 +147,10 @@ DesktopResult<void> ClipboardService::setText(const std::string& utf8) {
         return DesktopResult<void>::makeError(ErrorCode::NotReady,
                                               "ClipboardService not open");
     }
+    if (!xConnAlive(display_->xconn)) {
+        return DesktopResult<void>::makeError(
+            ErrorCode::Unavailable, "X connection lost: display died");
+    }
     display_->owned_text = utf8;
     ::XSetSelectionOwner(display_->xconn, display_->clipboard,
                          display_->window, kNow);
@@ -154,6 +165,10 @@ DesktopResult<std::string> ClipboardService::getText(int timeout_ms) {
     if (!isOpen()) {
         return DesktopResult<std::string>::makeError(
             ErrorCode::NotReady, "ClipboardService not open");
+    }
+    if (!xConnAlive(display_->xconn)) {
+        return DesktopResult<std::string>::makeError(
+            ErrorCode::Unavailable, "X connection lost: display died");
     }
     ::Display* xconn = display_->xconn;
     // Xlib signature: (display, selection, target, property, requestor, time).
@@ -223,6 +238,7 @@ DesktopResult<std::string> ClipboardService::getText(int timeout_ms) {
 
 void ClipboardService::pump() {
     if (!isOpen()) return;
+    if (!xConnAlive(display_->xconn)) return;  // server gone: nothing to drain
     while (::XPending(display_->xconn) > 0) {
         XEvent ev;
         ::XNextEvent(display_->xconn, &ev);

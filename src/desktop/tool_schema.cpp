@@ -17,11 +17,11 @@ Json strProp() {
     return Json::object(Json::Object{{"type", Json::string("string")}});
 }
 
-Json intProp(double minimum, double maximum) {
+Json intProp(std::int64_t minimum, std::int64_t maximum) {
     return Json::object(Json::Object{
         {"type", Json::string("integer")},
-        {"minimum", Json::integer(static_cast<std::int64_t>(minimum))},
-        {"maximum", Json::integer(static_cast<std::int64_t>(maximum))},
+        {"minimum", Json::integer(minimum)},
+        {"maximum", Json::integer(maximum)},
     });
 }
 

@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -84,6 +85,9 @@ public:
     // Number of spawned-but-not-yet-reaped children (tests assert 0 after
     // stop()).
     std::size_t childCount() const;
+    // pid of the tracked process in role `r`, or -1 when none is tracked.
+    // Lets tests kill a specific child and drive crash recovery.
+    int pidFor(ChildHandle::Role r) const;
 
     // True if a binary is reachable on PATH (used by tests to skip).
     static bool binaryExists(const std::string& name);
@@ -120,12 +124,18 @@ private:
     static void sleepMs(int ms);
 
     bool startSequence();    // steps 2-11 (runtime dir already created)
+    // Step 6 of startSequence, factored out so handleCrash can restart i3
+    // alone against a healthy Xvfb/D-Bus runtime (PLAN.md §8).
+    bool startI3();
     void handleCrash(ChildHandle& dead);
     void reapDead();
 
     SupervisorConfig cfg_;
     HealthState health_ = HealthState::Starting;
     std::vector<ChildHandle> children_;   // launch order
+    // Children reaped by reapDead() but not yet processed by handleCrash().
+    // poll() drains this queue so crash handling never depends on reap order.
+    std::deque<ChildHandle> deaths_;
     std::string dbus_address_;
     int restarts_ = 0;
     bool started_ = false;

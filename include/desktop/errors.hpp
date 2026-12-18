@@ -26,6 +26,7 @@ enum class ErrorCode {
     Restarted,            // session restarted; caller must re-observe
     Shutdown,             // daemon stopping
     Busy,                 // another action owns the desktop
+    CommandFailed,        // remote command answered success=false (i3)
 };
 
 // Wire representation (stable strings, PLAN.md §9.1 typed errors).
@@ -45,6 +46,7 @@ inline const char* errorCodeToString(ErrorCode code) {
         case ErrorCode::Restarted: return "restarted";
         case ErrorCode::Shutdown: return "shutdown";
         case ErrorCode::Busy: return "busy";
+        case ErrorCode::CommandFailed: return "command_failed";
     }
     return "unavailable";
 }
@@ -64,6 +66,7 @@ inline bool parseErrorCodeString(const std::string& s, ErrorCode& out) {
     if (s == "restarted") { out = ErrorCode::Restarted; return true; }
     if (s == "shutdown") { out = ErrorCode::Shutdown; return true; }
     if (s == "busy") { out = ErrorCode::Busy; return true; }
+    if (s == "command_failed") { out = ErrorCode::CommandFailed; return true; }
     return false;
 }
 
