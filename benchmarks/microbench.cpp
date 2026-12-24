@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // microbench — bounded-operation microbenchmarks for docs/desktop/BENCHMARKS.md.
 //
 // Standalone: no pod, no i3. Exercises the same library code paths the daemon

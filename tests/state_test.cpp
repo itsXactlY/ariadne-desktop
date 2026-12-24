@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopState tests (PLAN.md §5.1, §10): tree parsing with parent-relative
 // rect accumulation, revision idempotency, findByTitle ambiguity rules and
 // snapshot construction. No X11, no i3 — pure in-memory trees.

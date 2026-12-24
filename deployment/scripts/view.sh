@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # view.sh — open the read-only human viewer on the ariadne-desktop pod.
 #
 # VNC auth is mandatory (wave 5): x11vnc runs with -rfbauth and resets any

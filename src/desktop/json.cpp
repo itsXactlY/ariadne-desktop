@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // Minimal JSON parse/serialize for the desktopd envelope (see json.hpp).
 
 #include "desktop/json.hpp"

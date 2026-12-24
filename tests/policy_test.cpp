@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopPolicy decision-matrix tests (PLAN.md §17.5–17.10). Pure CPU.
 
 #include <string>

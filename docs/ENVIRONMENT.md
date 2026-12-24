@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # P0 Environment Inventory — 2026-12-18
 
 Measured on the host (Garuda/Arch, kernel 7.3.7-zen1-1-zen), not assumed.

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # ariadne-desktop runtime image — multi-stage, rootless-podman friendly.
 #
 # Base: docker.io/library/debian:stable-slim pinned by digest (reproducibility +
@@ -9,7 +11,8 @@
 # x11vnc (RFB endpoint), rxvt-unicode + fastfetch (the one enabled
 # application + its banner), xauth (cookie generation), dbus-x11 (D-Bus
 # session bus for i3), fonts-dejavu-core (i3 font + terminal font), procps
-# (pgrep for smoke tests), ca-certificates (future network use).
+# (pgrep for smoke tests), ca-certificates + curl (network use), firefox-esr
+# (browser: chess.com play; enabled in the application catalog).
 # xterm is gone: the terminal is urxvt, tiled like every other window.
 #
 # The control-protocol daemon `desktopd` is compiled in `builder` and copied in as
@@ -55,6 +58,7 @@ FROM ${DEBIAN_BASE} AS runtime
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       xvfb i3 x11vnc xauth dbus-x11 i3status rxvt-unicode fastfetch \
+      firefox-esr curl \
       libx11-6 libxext6 libxtst6 libpng16-16 \
       fonts-dejavu-core procps ca-certificates \
  && rm -rf /var/lib/apt/lists/* \

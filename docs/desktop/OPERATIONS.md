@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # OPERATIONS — ariadne-desktop
 
 Everything needed to build, run, verify, and recover the desktop pod.

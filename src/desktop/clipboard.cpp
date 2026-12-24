@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // ClipboardService implementation (see clipboard.hpp, PLAN.md §7.2).
 //
 // Minimal X11 selection owner for UTF-8 text. One dedicated (unmapped)

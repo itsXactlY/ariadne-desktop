@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // integration_test.cpp — PLAN.md §16: the end-to-end gate.
 //
 // One process, the full stack, mirroring desktopd_main:

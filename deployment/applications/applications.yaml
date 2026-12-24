@@ -1,6 +1,8 @@
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # Application manifest (PLAN.md §8). The daemon launches only `enabled: true`
-# entries, and only what the image actually ships. Browser/editor/files are
-# declared but disabled: their binaries are not in the runtime image yet.
+# entries, and only what the image actually ships. Browser is enabled
+# (firefox-esr ships in the image); editor/files remain declared-but-disabled.
 # `args` is an optional JSON-style flow array (single line, double-quoted,
 # exec'd directly, no shell) — the terminal carries the Hermelin-on-castle
 # look: slate background, light text, amber cursor, DejaVu Sans Mono, and a
@@ -15,7 +17,7 @@ applications:
     args: ["-fa", "DejaVu Sans Mono", "-fs", "13", "-bg", "#14141c", "-fg", "#b8b8cc", "-xrm", "URxvt*cursorColor:#f5b731", "-title", "ariadne@castle"]
   browser:
     executable: /usr/bin/firefox
-    enabled: false   # not installed in image; enable after adding the package
+    enabled: true    # firefox-esr in image; chess.com play needs it
   editor:
     executable: /usr/bin/gedit
     enabled: false   # not installed in image

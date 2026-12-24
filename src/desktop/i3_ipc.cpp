@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // I3IpcClient — native i3 IPC framing + client (PLAN.md §5).
 //
 // Wire format: the six ASCII bytes "i3-ipc", then payload_length (uint32

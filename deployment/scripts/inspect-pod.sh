@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # Inspect the ariadne-desktop pod + runtime (PLAN.md §14). Read-only.
 set -uo pipefail
 

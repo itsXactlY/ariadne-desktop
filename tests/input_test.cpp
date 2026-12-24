@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // X11Input tests (PLAN.md §7). resolveTarget is pure and always runs; the
 // X-dependent part spawns a PRIVATE Xvfb on display :96 and never touches
 // :0. Skips gracefully ('input_test: SKIP') when Xvfb is unavailable.

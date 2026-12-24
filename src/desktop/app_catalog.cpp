@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // AppCatalog — strict parser for the fixed-schema YAML subset (PLAN.md §8).
 //
 // Grammar accepted (and NOTHING else):

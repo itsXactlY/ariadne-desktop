@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # Start the ariadne-desktop runtime container inside the pod (PLAN.md §13.3, §14).
 #
 # Isolation envelope (PLAN.md §13.3):

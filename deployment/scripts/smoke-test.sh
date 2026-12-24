@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # P1 acceptance gate (PLAN.md §13.4). Exits non-zero on any failed check.
 # Run after start-pod.sh. Each check prints PASS/FAIL; a summary line at the end.
 set -uo pipefail

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // X11Capture implementation (PLAN.md §6): MIT-SHM / XGetImage screen grab,
 // native SHA-256, libpng PNG encoding with a hard size bound (§9.1).
 //

@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # GUARDRAILS — invariants that survive every future turn
 
 ## G1. The host i3 is NEVER touched. Ever.

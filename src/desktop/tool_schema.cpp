@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // NativeToolSet — tool definitions + strict param validation (§11, §9.1).
 //
 // The schemas below are the single source of truth for both server-side

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 #pragma once
 // ClipboardService — minimal X11 selection owner for UTF-8 text (§7.2).
 //

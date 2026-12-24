@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # fixture_selftest.sh -- self-test for build_w1_5/fixture_xapp (counter mode).
 #
 # Starts a PRIVATE Xvfb on :97 (800x600x24), launches the fixture with a

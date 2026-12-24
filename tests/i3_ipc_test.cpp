@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // I3IpcClient end-to-end test against an in-test FakeI3Server (PLAN.md §5).
 //
 // The fake server is a thread-backed UDS server speaking the REAL i3 IPC

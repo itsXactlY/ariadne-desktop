@@ -1,5 +1,14 @@
-# ariadne-desktop — Native Computer Use Runtime
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
 
+# Ariadne's desk — Native Computer Use Runtime
+
+- Note from aLca :: Not even an *proof of concept* yet, but the first working prototype of a native Linux desktop runtime for Ariadne we hacked together in an few hours while bored. The goal is to provide a fully isolated, reproducible, and secure desktop environment that can be used for human-computer interaction in a controlled manner. This is an early-stage preview, and the implementation is still in progress. Feedback and contributions are welcome.
+
+And for all the Rolerplayers out there, this is a reminder that the desktop runtime is not intended to be a replacement for your existing desktop environment. It is designed to be used in conjunction with Ariadne's other components, and should be treated as a separate, isolated environment. Now feel free to copy and paste as uaual. 
+
+Merry Christmas!
+
+--------------------------------
 Ariadne's own isolated Linux desktop: Xvfb + i3 + x11vnc inside a rootless
 Podman pod, driven by a native C++ `desktopd` daemon over a Unix-domain
 socket. No browser automation, no xdotool, no shell wrappers — i3 IPC,
@@ -35,7 +44,7 @@ mk/              desktop.mk build fragment
 - [x] Repo bootstrap on branch `private/desktop` (local-only, no remote —
       private by construction).
 - [x] P0 environment inventory — see `docs/ENVIRONMENT.md`.
-- [ ] Subsystem skeleton + build fragment.
-- [ ] P1: Podman desktop visible on host VNC viewer.
+- [x] Subsystem skeleton + build fragment.
+- [x] P1: Podman desktop visible on host VNC viewer.
 
 Branch `private/desktop` is the working branch; nothing here is pushed.

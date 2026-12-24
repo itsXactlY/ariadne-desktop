@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # PROTOCOL — the desktopd wire protocol
 
 Reference for the control API between a host-side client and the in-container

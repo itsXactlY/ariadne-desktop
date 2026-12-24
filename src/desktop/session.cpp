@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // SessionSupervisor implementation (see session.hpp, PLAN.md §4.3).
 //
 // Single-threaded: all waiting is done with waitpid(WNOHANG) + poll() sleeps.

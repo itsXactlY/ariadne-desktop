@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 ---
 name: desktop
 description: Operate the ariadne-desktop podman pod (containerized i3/X11 desktop for agents). Use when starting/stopping/debugging the desktop pod, provisioning VNC auth, running smoke tests, or touching anything display-related. NEVER touch the host i3.

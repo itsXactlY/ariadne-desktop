@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 #pragma once
 // ToolHandler — the bridge between the wire protocol (§9.1/§11) and
 // DesktopCore. One function, one responsibility: turn a desktop_*

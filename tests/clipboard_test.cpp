@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // ClipboardService tests (PLAN.md §7.2). Spawns a PRIVATE Xvfb on display
 // :96 and never touches :0. Skips gracefully ('clipboard_test: SKIP') when
 // Xvfb is unavailable.

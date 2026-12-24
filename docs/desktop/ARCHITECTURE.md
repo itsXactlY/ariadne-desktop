@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # ARCHITECTURE — ariadne-desktop
 
 The pod-contained i3/X11 desktop that agents drive. One diagram, one module map,

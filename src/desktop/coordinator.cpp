@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // ActionCoordinator — single in-flight slot (PLAN.md §9.3, §18).
 //
 // desktopd is single-threaded, so the slot is owned by the event-loop thread.

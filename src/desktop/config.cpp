@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopConfig — strict JSON config load (PLAN.md §4.3, §13, §17).
 //
 // Contract: one config object, loaded from a fixed path. Unknown keys at ANY

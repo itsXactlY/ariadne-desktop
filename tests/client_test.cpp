@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopClient end-to-end test against an in-test fake desktopd.
 //
 // Loopback UDS only (sockets created under $DD_TEST_TMP); no other network.

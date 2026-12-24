@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 #pragma once
 // DesktopCore — the one owner of window state and the single dispatch point
 // for every mutating action (PLAN.md §4.2, §10, §9.1).

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # Create the ariadne-desktop pod (PLAN.md §13.3, §14). Idempotent: removes any
 # previous pod of this name first. Does NOT start the runtime container — that is
 # start-pod.sh. Persistent state lives under ~/.local/share/ariadne-desktop.

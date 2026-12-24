@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // cli.cpp — desktop-cli: the castle's inventory clerk.
 //
 // The daemon exposes its whole surface over one UDS (deployment/config/
@@ -12,6 +14,9 @@
 //   desktop-cli focus --id N | --title STR
 //   desktop-cli type TEXT [--secret]
 //   desktop-cli key K1,K2[,K3]             # keysym chord, e.g. ctrl,shift,t
+//   desktop-cli click --id N | --title STR --dx N --dy N [--right] [--double]
+//                                           grounded click, window-relative px;
+//                                           auto-grounded via internal snapshot
 //   desktop-cli close --id N | --title STR
 //   desktop-cli wait --title STR [--gone] [MS]
 //   desktop-cli clipboard-set TEXT
@@ -24,6 +29,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -69,6 +75,8 @@ int usage() {
         "  focus --id N | --title STR      focus a window\n"
         "  type TEXT [--secret]            type UTF-8 into focused window\n"
         "  key K1,K2[,K3]                  send keysym chord (e.g. ctrl,s)\n"
+        "  click --id|--title STR --dx N --dy N [--right] [--double]\n"
+        "                                  grounded click (window-relative px)\n"
         "  close --id N | --title STR      close a window politely\n"
         "  wait --title STR [--gone] [MS]  wait for window present/gone\n"
         "  clipboard-set TEXT              own CLIPBOARD/PRIMARY with text\n";
@@ -88,6 +96,33 @@ bool targetArgs(const std::vector<std::string>& args, size_t i,
     }
     std::cerr << "error: expected --id N or --title STR\n";
     return false;
+}
+
+// Auto-grounding for coordinate verbs: the daemon's §10 gate requires every
+// click to carry the capture_id/revision of the LATEST observation (eyes
+// before hands, enforced at the wire level, not as courtesy). When the caller
+// supplies no explicit grounding, observe once here and reuse those ids: on an
+// idle desktop the snapshot's frame is exactly the frame the click lands in.
+bool autoGround(desktop::DesktopClient& c, Json::Object& params) {
+    std::vector<std::uint8_t> png;  // discarded: only the ids matter
+    Json body = Json::object({
+        {"method", Json::string("desktop_snapshot")},
+        {"params", Json::object({})},
+    });
+    auto r = c.call(body, 10000, &png);
+    if (!r.isOk()) {
+        std::cerr << "error: grounding snapshot failed: " << r.message() << "\n";
+        return false;
+    }
+    const Json& snap = r.value();
+    if (!snap.contains("capture_id") || !snap.contains("revision") ||
+        !snap["capture_id"].isInteger() || !snap["revision"].isInteger()) {
+        std::cerr << "error: snapshot response lacks capture_id/revision\n";
+        return false;
+    }
+    params["capture_id"] = snap["capture_id"];
+    params["revision"] = snap["revision"];
+    return true;
 }
 
 }  // namespace
@@ -184,6 +219,63 @@ int main(int argc, char** argv) {
         }
         return report(call(client, "desktop_key",
                            Json::Object{{"keys", Json::array(std::move(keys))}}));
+    }
+
+    if (verb == "click") {
+        Json::Object params;
+        bool have_target = false, have_dx = false, have_dy = false;
+        int dx = 0, dy = 0;
+        std::int64_t capture_id = -1, revision = -1;
+        for (size_t i = 0; i < args.size(); ++i) {
+            const std::string& a = args[i];
+            const bool has_val = i + 1 < args.size();
+            if (a == "--id" && has_val) {
+                params["window_id"] = Json::integer(
+                    std::strtoll(args[i + 1].c_str(), nullptr, 10));
+                have_target = true; ++i;
+            } else if (a == "--title" && has_val) {
+                params["title"] = Json::string(args[i + 1]);
+                have_target = true; ++i;
+            } else if (a == "--dx" && has_val) {
+                dx = static_cast<int>(std::strtoll(args[i + 1].c_str(), nullptr, 10));
+                have_dx = true; ++i;
+            } else if (a == "--dy" && has_val) {
+                dy = static_cast<int>(std::strtoll(args[i + 1].c_str(), nullptr, 10));
+                have_dy = true; ++i;
+            } else if (a == "--right") {
+                params["right"] = Json::boolean(true);
+            } else if (a == "--double") {
+                params["double_click"] = Json::boolean(true);
+            } else if (a == "--capture-id" && has_val) {
+                capture_id = std::strtoll(args[i + 1].c_str(), nullptr, 10); ++i;
+            } else if (a == "--revision" && has_val) {
+                revision = std::strtoll(args[i + 1].c_str(), nullptr, 10); ++i;
+            } else {
+                std::cerr << "error: bad click argument '" << a << "'\n";
+                return 2;
+            }
+        }
+        if (!have_target) {
+            std::cerr << "error: click requires --id N or --title STR\n";
+            return 2;
+        }
+        if (!have_dx || !have_dy) {
+            std::cerr << "error: click requires --dx N --dy N (window-relative px)\n";
+            return 2;
+        }
+        params["dx"] = Json::integer(dx);
+        params["dy"] = Json::integer(dy);
+        if (capture_id >= 0 || revision >= 0) {
+            if (capture_id < 0 || revision < 0) {
+                std::cerr << "error: --capture-id and --revision must be given together\n";
+                return 2;
+            }
+            params["capture_id"] = Json::integer(capture_id);
+            params["revision"] = Json::integer(revision);
+        } else if (!autoGround(client, params)) {
+            return 1;
+        }
+        return report(call(client, "desktop_click", std::move(params)));
     }
 
     if (verb == "wait") {

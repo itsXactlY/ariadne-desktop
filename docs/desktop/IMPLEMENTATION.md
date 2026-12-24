@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # IMPLEMENTATION — ariadne-desktop code structure and build
 
 Companion to PLAN.md (the contract). PLAN.md §4/§5/§15 are the normative

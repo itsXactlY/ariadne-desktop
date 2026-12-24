@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # BENCHMARKS — bounded-operation microbenchmarks
 
 `benchmarks/microbench.cpp` measures the hot paths of the desktop subsystem

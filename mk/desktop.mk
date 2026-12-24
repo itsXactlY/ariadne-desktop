@@ -1,3 +1,5 @@
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # mk/desktop.mk — desktop subsystem build definition (PLAN.md §4, §15).
 # Included by the root Makefile. Single-invocation whole-target links:
 # no per-TU objects, no external dependencies beyond the X11 client libs.

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // capture_test — X11Capture + pure helpers (PLAN.md §6, W1.2).
 //
 // Pure-function tests (SHA-256 vectors, encodePng size bound, encodePng

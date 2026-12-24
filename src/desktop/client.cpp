@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopClient — the C++ UDS client (PLAN.md §9.1, §13.2).
 //
 // Not thread-safe. Each call() owns its connection: the daemon serves exactly

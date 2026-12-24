@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopConfig strict-load tests (PLAN.md §4.3, §17). Pure CPU, no X11.
 
 #include <fstream>

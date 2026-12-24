@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // X11Input implementation (see input.hpp, PLAN.md §7.1/§7.2).
 //
 // All synthetic input goes through XTEST fake events. Coordinates are

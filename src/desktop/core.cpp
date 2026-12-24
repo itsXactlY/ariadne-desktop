@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopCore — the §11 pipeline: pump → refresh → serialize → policy →
 // verify → execute. Owns i3 connection, X clients, state, coordinator,
 // verifier, policy. See core.hpp.
@@ -106,6 +108,18 @@ DesktopResult<int> spawnApp(const AppEntry& e, const std::string& x_display,
     if (!xauthority.empty() && ::access(xauthority.c_str(), R_OK) == 0) {
         env_store.push_back("XAUTHORITY=" + xauthority);
     }
+    // Rootless-pod reality (2026-12-19, measured): the pod runs with
+    // userns=keep-id + cap-drop=ALL, so Firefox's setuid sandboxes (content,
+    // RDD, GPU) cannot initialize and the browser crash-loops on every start.
+    // MOZ_DISABLE_*_SANDBOX=1 is injected HERE — the one spawn path — so a
+    // catalog `launch browser`, the i3 autostart and any future caller all get
+    // the same envelope. The catalog stays argv-only (§17); env is core's job,
+    // exactly like DISPLAY. Trade-off: the browser runs with its content
+    // sandbox disabled inside this trusted desktop pod (the pod's own isolation
+    // envelope is the outer wall). Documented in deployment/README.md.
+    env_store.push_back("MOZ_DISABLE_CONTENT_SANDBOX=1");
+    env_store.push_back("MOZ_DISABLE_RDD_SANDBOX=1");
+    env_store.push_back("MOZ_DISABLE_GPU_SANDBOX=1");
     std::vector<char*> envp;
     envp.reserve(env_store.size() + 1);
     for (auto& s : env_store) envp.push_back(const_cast<char*>(s.c_str()));

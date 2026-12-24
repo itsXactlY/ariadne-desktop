@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 # desktop-start.sh — the castle's self-introduction, executed by i3 once at
 # startup (see deployment/config/i3.config, `exec --no-startup-id`).
 #

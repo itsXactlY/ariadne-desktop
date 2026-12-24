@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # TESTING.md — test suite guide and DoD evidence
 
 Verified against `private/desktop` @ `3bd0671`, 2026-12-18: `make BUILD=build test`

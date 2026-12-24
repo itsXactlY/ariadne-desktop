@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 #pragma once
 // Accessibility layer — the text/structured observation path that the
 // screenshot path supplements (PLAN.md §12).

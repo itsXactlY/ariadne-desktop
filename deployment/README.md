@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial -->
+
 # ariadne-desktop — deployment
 
 The Podman runtime for the headless i3 desktop (PLAN.md §13, §14). Everything

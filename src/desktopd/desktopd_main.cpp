@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // desktopd — native desktop daemon entry point (PLAN.md §13).
 //
 // Designed to run as container PID 1: it is the only long-lived process, so

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ITERFORM. SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-ITERFORM-Commercial
+
 // DesktopState — in-memory window/workspace state with monotonic revisions
 // (PLAN.md §5.1, §10). Truth comes from i3 GET_TREE replies; rects in the
 // tree are parent-relative and are accumulated into absolute geometry here.
